@@ -1,6 +1,8 @@
 import { calculatePlatformTip } from '@dustwave/worker-core/platform-tip';
 import { isPrice } from './prices.js';
 
+export const feeReviewAgeSeconds = 4 * 86400;
+
 export function tipFor(filmAmount, percent) {
   if (!Number.isInteger(percent) || percent < 0 || percent > 15) return null;
   if (filmAmount === 0) return 0;

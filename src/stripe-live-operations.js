@@ -1,5 +1,6 @@
 import { readBoundedJson, readBoundedText } from '@dustwave/worker-core/response-body';
 import { stripeSecretMode, publishableKeyMode } from './stripe-mode.js';
+import { feeReviewAgeSeconds } from './checkout-tips.js';
 import { importTaxFeeReport } from './tax-fee-report.js';
 import { viewerWebhookEvents } from './viewer-checkout.js';
 
@@ -17,17 +18,17 @@ async function response(key, url, fetchImpl, options = {}) {
   return result;
 }
 
-async function get(key, path, fetchImpl) {
+export async function getStripeRecord(key, path, fetchImpl) {
   return readBoundedJson(await response(key, api + path, fetchImpl), 512 * 1024);
 }
 
-async function downloadReport(key, id, fetchImpl) {
+export async function downloadReport(key, id, fetchImpl) {
   if (!/^file_[A-Za-z0-9]+$/.test(id)) throw Error('Invalid Stripe report file.');
   const url = 'https://files.stripe.com/v1/files/' + id + '/contents';
   return readBoundedText(await response(key,url,fetchImpl),16 * 1024 * 1024);
 }
 
-async function list(key, path, fetchImpl) {
+export async function listStripeRecords(key, path, fetchImpl) {
   const rows = [];
   let cursor;
   do {
@@ -54,8 +55,8 @@ export async function checkLiveStripe(env, fetchImpl = fetch) {
   const origin = new URL(env.STREAM_PUBLIC_ORIGIN);
   if (origin.protocol !== 'https:' || origin.origin !== env.STREAM_PUBLIC_ORIGIN) throw Error('Invalid public viewer origin.');
   const [account, settings, registrations, endpoints, fees] = await Promise.all([
-    get(key,'account',fetchImpl), get(key,'tax/settings',fetchImpl), list(key,'tax/registrations?status=active',fetchImpl),
-    list(key,'webhook_endpoints',fetchImpl), get(key,'reporting/report_types/' + reportType,fetchImpl)
+    getStripeRecord(key,'account',fetchImpl), getStripeRecord(key,'tax/settings',fetchImpl), listStripeRecords(key,'tax/registrations?status=active',fetchImpl),
+    listStripeRecords(key,'webhook_endpoints',fetchImpl), getStripeRecord(key,'reporting/report_types/' + reportType,fetchImpl)
   ]);
   const ready = path => endpoints.some(endpoint => endpoint.livemode === true && endpoint.status === 'enabled' &&
     endpoint.url === origin.origin + path && Array.isArray(endpoint.enabled_events) &&
@@ -73,13 +74,22 @@ export async function checkLiveStripe(env, fetchImpl = fetch) {
   };
 }
 
+export async function requestStripeReport(key, type, {start,end}, timezone, columns, idempotencyKey, fetchImpl) {
+  const body = new URLSearchParams({report_type:type, 'parameters[interval_start]': start,
+    'parameters[interval_end]': end, 'parameters[timezone]':timezone});
+  for (const name of columns) body.append('parameters[columns][]',name);
+  return readBoundedJson(await response(key,api + 'reporting/report_runs',fetchImpl,{
+    method:'POST',body,headers:{'Idempotency-Key':idempotencyKey}
+  }),65536);
+}
+
 // A missing row remains pending. Stripe may take up to 96 hours to publish it.
 // The daily idempotency key reuses one report per sales day across cold starts.
 export async function syncTaxFeeReports(store, key, platform, {fetchImpl = fetch, now = Date.now()} = {}) {
   if (store.paymentMode !== 'live' || stripeSecretMode(key) !== 'live') throw Error('Live fee reporting requires the matching live ledger.');
   const days = [...new Set(store.pendingTaxFees(platform).map(order => Math.floor(order.paidAt / day) * day))].sort((a,b) => a-b);
   if (!days.length) return {checked:0, recorded:0};
-  const type = await get(key,'reporting/report_types/' + reportType,fetchImpl);
+  const type = await getStripeRecord(key,'reporting/report_types/' + reportType,fetchImpl);
   if (type.id !== reportType || type.livemode !== true || !Number.isSafeInteger(type.data_available_start) ||
       !Number.isSafeInteger(type.data_available_end)) throw Error('Unexpected Stripe Fees report availability.');
   const eligible = days.filter(start => start >= type.data_available_start && start + day <= type.data_available_end);
@@ -89,14 +99,11 @@ export async function syncTaxFeeReports(store, key, platform, {fetchImpl = fetch
   for (let i = 0; i < Math.min(4,eligible.length); i++) {
     const start = eligible[(Math.floor(now / 3600000) + i) % eligible.length];
     const end = start + day;
-    const body = new URLSearchParams({report_type: reportType, 'parameters[interval_start]': start,
-      'parameters[interval_end]': end, 'parameters[timezone]': 'Etc/UTC'});
-    for (const c of ['incurred_by','product','feature_name','amount','currency','balance_transaction_id']) body.append('parameters[columns][]',c);
-    const run = await readBoundedJson(await response(key,api + 'reporting/report_runs',fetchImpl,{
-      method:'POST',body,headers:{'Idempotency-Key':['stream-tax-fees',platform,start,Math.floor(now/(day*1000))].join('-')}
-    }), 65536);
+    const run = await requestStripeReport(key,reportType,{start,end},'Etc/UTC',
+      ['incurred_by','product','feature_name','amount','currency','balance_transaction_id'],
+      ['stream-tax-fees',platform,start,Math.floor(now/(day*1000))].join('-'),fetchImpl);
     if (!/^frr_[A-Za-z0-9]+$/.test(run.id)) throw Error('Unexpected Stripe report run.');
-    const current = await get(key,'reporting/report_runs/' + run.id,fetchImpl);
+    const current = await getStripeRecord(key,'reporting/report_runs/' + run.id,fetchImpl);
     if (current.id !== run.id || current.object !== 'reporting.report_run' || current.report_type !== reportType ||
         current.livemode !== true || current.parameters?.interval_start !== start || current.parameters?.interval_end !== end) {
       throw Error('Stripe returned a different report than requested.');
@@ -120,7 +127,7 @@ export async function reviewTaxFee({store,key,platform,chargeId,reportId,confirm
   }
   const order = store.viewerOrderByPlatformPayment(platform,null,chargeId);
   if (!order?.paidAt || order.taxPolicy !== 'marketplace-v1' || order.nmQuote) throw Error('Choose a paid Stripe Tax charge.');
-  const report = await get(key,'reporting/report_runs/' + reportId,fetchImpl);
+  const report = await getStripeRecord(key,'reporting/report_runs/' + reportId,fetchImpl);
   const params = report.parameters;
   if (report.id !== reportId || report.livemode !== true || report.object !== 'reporting.report_run' ||
       report.report_type !== reportType || report.status !== 'succeeded' || !Number.isSafeInteger(report.created) ||
@@ -131,7 +138,7 @@ export async function reviewTaxFee({store,key,platform,chargeId,reportId,confirm
   const csv = await downloadReport(key,report.result?.id,fetchImpl);
   const result = importTaxFeeReport(store,platform,csv,{chargeId,reviewer});
   if (result.matched || order.taxBasicFeeCents !== null) return;
-  if (confirmZero !== true || report.created < order.paidAt + 4 * day) {
+  if (confirmZero !== true || report.created < order.paidAt + feeReviewAgeSeconds) {
     throw Error('No matching fee appeared. Confirm a zero fee in Stripe and use a report created at least four days after the payment.');
   }
   store.recordTaxFees(platform,[{chargeId,feeCents:0,reference:reportId}],reviewer);

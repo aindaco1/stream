@@ -29,6 +29,8 @@ import { openRuntimeStore } from './runtime-store.js';
 import { bucketSelection, isBucketFileKey, listBucketVideos } from './bucket-videos.js';
 import { isProgramId, validRights } from './program-store.js';
 import { programRights, renderPrivateProgram, renderProgramEditor, submittedLineup } from './program-editor.js';
+import { closedSalesMonth, monthlySales, startMonthlySales } from './monthly-sales.js';
+import { monthlySalesCsv, monthlySalesPage } from './monthly-sales-view.js';
 import { newMexicoReport } from './nm-tax-report.js';
 import { reviewTaxFee } from './stripe-live-operations.js';
 import { createViewerCheckout } from './viewer-checkout.js';
@@ -112,7 +114,7 @@ function bucketForm(data) {
 
 export async function createSetup({
   env = process.env, directory = join(operatorDirectory(env), 'filmmakers'), stripe, viewerCheckout,
-  sourceFor = createR2Source, checkBucket = checkR2Bucket, resolveBucket = guidedBucketForm, thumbnailFetch = fetch, uploadFetch = fetch, verifyChallenge = verifyTurnstile, mailFetch = fetch
+  sourceFor = createR2Source, checkBucket = checkR2Bucket, resolveBucket = guidedBucketForm, thumbnailFetch = fetch, uploadFetch = fetch, reportFetch = fetch, verifyChallenge = verifyTurnstile, mailFetch = fetch
 } = {}) {
   const style = staticAsset('text/css', await readFile(new URL('../public/setup.css', import.meta.url)));
   const darkStyle = staticAsset('text/css', await readFile(new URL('../public/setup-dark.css', import.meta.url)));
@@ -202,7 +204,7 @@ export async function createSetup({
       if (get && path === basePath) {
         const report = store.platformReport(searchParams.get('maker'), Number(searchParams.get('page') || 1));
         if (!report) return reject(404, 'Filmmaker unavailable.');
-        if (metricsOnly) return metrics(renderPlatformDashboard(session.csrf, report, true));
+        if (metricsOnly) return metrics(renderPlatformDashboard(session.csrf, report, true, mode));
         return html(200, renderPlatformDashboard(session.csrf, report, false, mode), {'Content-Security-Policy': csp + "; connect-src 'self'"});
       }
       if (path === basePath + '/watermark') {
@@ -221,6 +223,28 @@ export async function createSetup({
         return html(200, watermarkLookupPage(session.csrf, code, result, customer),
           {'Cache-Control':'private, no-store', 'Referrer-Policy':'no-referrer'});
       }
+      if (mode === 'live' && path === basePath + '/monthly-sales') {
+        const headers = {'Cache-Control':'private, no-store'};
+        const key = env.STRIPE_CONNECT_SECRET_KEY;
+        let month = searchParams.get('month');
+        if (method === 'POST') {
+          const form = await readForm(req);
+          if (form.csrf !== session.csrf) return reject(403,'Reload the dashboard before requesting a report.');
+          month = form.month;
+        } else if (!get) return reject(405,'Use the monthly sales form.');
+        try { closedSalesMonth(month); } catch (error) { return reject(400,error.message); }
+        try {
+          if (method === 'POST') {
+            const run = await startMonthlySales(key,month,reportFetch);
+            return redirect(path + '?' + new URLSearchParams({month,run}),headers);
+          }
+          const run = searchParams.get('run');
+          const rows = await monthlySales(store,key,await checkout.platformId(),month,run,reportFetch);
+          if (rows && searchParams.get('format') === 'csv') return send(200,'text/csv; charset=utf-8',monthlySalesCsv(rows,month),
+            {...commonHeaders,...headers,'Content-Disposition':'attachment; filename="stream-sales-' + month + '.csv"'});
+          return html(rows ? 200 : 202,monthlySalesPage(session.csrf,month,run,rows),headers);
+        } catch (error) { return reject(502,error.message); }
+      }
       if (mode === 'live' && get && path === basePath + '/new-mexico.csv') {
         const month = searchParams.get('month');
         if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return reject(400,'Choose a valid reporting month.');
@@ -230,7 +254,12 @@ export async function createSetup({
       if (mode === 'live' && path === basePath + '/tax-fees') {
         if (get) {
           const platform = await checkout.platformId();
-          const pending = store.pendingTaxFees(platform);
+          const overdue = searchParams.get('overdue') === '1' ? store.overdueFeeTransfers(platform) : null;
+          const pending = overdue ? overdue.filter(row => row.taxBasicFeeCents === null && row.cardProcessingCents !== null) : store.pendingTaxFees(platform);
+          const cardFees = overdue?.filter(row => row.cardProcessingCents === null) ?? [];
+          const cardReview = cardFees.length ? '<h2>Pending card fees</h2><ul>' + cardFees.map(row =>
+            '<li><a href="https://dashboard.stripe.com/payments/' + encodeURIComponent(row.intentId) + '">Review ' +
+            escapeHtml(row.chargeId) + ' in Stripe</a></li>').join('') + '</ul>' : '';
           const options = pending.slice(0,100).map(row =>
             '<option value="' + escapeHtml(row.chargeId) + '">' + escapeHtml(row.chargeId) + ' · ' +
             new Date(row.paidAt * 1000).toISOString().slice(0,10) + '</option>').join('');
@@ -240,8 +269,10 @@ export async function createSetup({
             <label>Stripe Fees report ID<input name="report" required pattern="frr_[A-Za-z0-9]+" maxlength="104" placeholder="frr_…" autocomplete="off"></label>
             <p>Use a completed itemized report by incurred date. Stream reads the amount directly from Stripe.</p>
             <label><input type="checkbox" name="zero"> If the report has no matching row, I have checked this specific charge in Stripe and confirmed its Tax Basic fee was zero.</label>
-            <button type="submit">Record verified fee</button></form>` : '<p>No fees are waiting for confirmation.</p>';
-          return html(200,workspacePage('Stripe Tax fees',session.csrf,'<a href="/setup/admin">Platform analytics</a><h1>Stripe Tax fees</h1>' + form,{admin:true}));
+            <button type="submit">Record verified fee</button></form>` : (overdue ? (cardFees.length ? '<p>Stream can reconcile the tax fee once Stripe confirms the card fee.</p>' : '<p>No overdue Stripe Tax fees in this list.</p>') : '<p>No fees are waiting for confirmation.</p>');
+          return html(200,workspacePage('Stripe Tax fees',session.csrf,'<a href="/setup/admin">Platform analytics</a><h1>' +
+            (overdue ? 'Overdue transfer fees' : 'Stripe Tax fees') + '</h1>' +
+            (overdue && overdue[0]?.waiting > overdue.length ? '<p>Showing the oldest 100 transfers.</p>' : '') + form + cardReview,{admin:true}));
         }
         if (method !== 'POST') return reject(405,'Use the review form.');
         let form;
@@ -251,7 +282,7 @@ export async function createSetup({
           await reviewTaxFee({store,key:env.STRIPE_CONNECT_SECRET_KEY,platform:await checkout.platformId(),
             chargeId:form.charge,reportId:form.report,confirmZero:form.zero === 'on',reviewer:session.owner});
         } catch (error) { return reject(422,error.message); }
-        return redirect(basePath + '/tax-fees');
+        return redirect(basePath + '/tax-fees' + (searchParams.get('overdue') === '1' ? '?overdue=1' : ''));
       }
       if (method === 'POST' && path === basePath + '/sign-out') {
         let form;

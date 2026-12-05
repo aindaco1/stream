@@ -92,12 +92,24 @@ test('operator-only analytics has its own invitations, session, directory and si
   assert.equal((await get('/setup/dashboard', ordinaryCookie)).status, 200);
 });
 
-test('manual Tax fee review requires a live super-admin session, matching origin, and its CSRF token', async t => {
+test('live super-admin fee review and monthly sales use authenticated reports and CSRF-protected forms', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'stream-admin-fee-'));
   const publicOrigin = 'https://stream.example';
-  let checks = 0;
+  let checks = 0, header, reportStatus = 'pending';
+  const reportFetch = async (target,options) => {
+    const url = new URL(target);
+    if (options.method === 'POST') {
+      header = options.body.getAll('parameters[columns][]').join(',');
+      return Response.json({id:'frr_month'});
+    }
+    if (url.pathname.endsWith('/frr_month')) return Response.json({id:'frr_month',livemode:true,report_type:'tax.itemized_export.1',
+      parameters:{interval_start:1793512800,interval_end:1796108400,timezone:'America/Denver'},status:reportStatus,result:{id:'file_month'}});
+    if (url.hostname === 'files.stripe.com') return new Response(header);
+    assert.equal(url.pathname,'/v1/refunds');
+    return Response.json({object:'list',data:[],has_more:false});
+  };
   const setup = await createSetup({directory,env:{STRIPE_CONNECT_LIVE:'1',STREAM_PUBLIC_ORIGIN:publicOrigin,STREAM_VIEWER_ORIGIN:'https://watch.example'},
-    viewerCheckout:{platformId:async () => {checks++;return 'acct_platform';}}});
+    reportFetch,viewerCheckout:{platformId:async () => {checks++;return 'acct_platform';}}});
   const app=await makeServer(null,{setup});
   await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
   t.after(async()=>{await new Promise(resolve=>app.close(resolve));setup.close();await rm(directory,{recursive:true,force:true});});
@@ -117,6 +129,41 @@ test('manual Tax fee review requires a live super-admin session, matching origin
   assert.equal(page.status,200);
   assert.match(await page.text(),/No fees are waiting/);
   assert.equal((await post('stream_admin='+admin,csrf)).status,422);
+  const monthly = '/setup/admin/monthly-sales';
+  const start = (cookie,token) => fetch(base+monthly,{method:'POST',redirect:'manual',headers:{Cookie:cookie,Origin:base},
+    body:new URLSearchParams({csrf:token,month:'2026-11'})});
+  assert.equal((await start('stream_admin='+maker,csrf)).status,401);
+  assert.equal((await start('stream_admin='+admin,'wrong')).status,403);
+  const reportHome = await fetch(base+'/setup/admin',{headers:{Cookie:'stream_admin='+admin}});
+  assert.match(await reportHome.text(),/Reconcile sales/);
+  assert.equal((await fetch(base+monthly+'?month=bad',{headers:{Cookie:'stream_admin='+admin}})).status,400);
+  const headers = {Cookie:'stream_admin='+admin};
+  const launched = await start(headers.Cookie,csrf);
+  assert.equal(launched.status,303);
+  const url = base + launched.headers.get('location');
+  assert.equal((await fetch(url,{headers})).status,202);
+  reportStatus = 'succeeded';
+  assert.match(await (await fetch(url,{headers})).text(),/No paid Stream sales or successful refunds/);
+  const download = await fetch(url+'&format=csv',{headers});
+  assert.equal(download.status,200);
+  assert.match(download.headers.get('content-disposition'),/stream-sales-2026-11.csv/);
+  assert.match(await download.text(),/Zero-tax orders/);
+  const overdue = await fetch(base+path+'?overdue=1',{headers:{Cookie:'stream_admin='+admin}});
+  assert.match(await overdue.text(),/No overdue Stripe Tax fees/);
+  const ledger = new DatabaseSync(join(directory,'setup.sqlite'));
+  try {
+    ledger.exec(`INSERT INTO viewer_test_orders(tokenHash,orderId,filmId,owner,account,scope,revision,platform,title,origin,
+      createdAt,paidAt,intentId,chargeId,chargedTotalCents,taxCents,taxPolicy,taxBasicFeeCents)
+      VALUES('test','overdue','film','Maker','acct_maker','film','cut','acct_platform','Film','https://stream.example',
+      1,unixepoch()-5*86400,'pi_old','ch_old',100,0,'marketplace-v1',NULL)`);
+    const alert = await fetch(base+'/setup/admin',{headers:{...headers,'X-Stream-Analytics':csrf}});
+    assert.match(await alert.text(),/1 filmmaker transfer has waited over four days/);
+    const review = await fetch(base+path+'?overdue=1',{headers});
+    assert.match(await review.text(),/dashboard.stripe.com\/payments\/pi_old/);
+    ledger.exec("UPDATE viewer_test_orders SET refundedAmount=100 WHERE orderId='overdue'");
+    const cleared = await fetch(base+'/setup/admin',{headers});
+    assert.doesNotMatch(await cleared.text(),/Review overdue fees/);
+  } finally { ledger.close(); }
   const report = '/setup/admin/new-mexico.csv?month=2026-11';
   assert.equal((await fetch(base+report,{headers:{Cookie:'stream_admin='+maker},redirect:'manual'})).status,303);
   const csv = await fetch(base+report,{headers:{Cookie:'stream_admin='+admin}});
