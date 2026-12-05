@@ -9,7 +9,7 @@ import { agreementFor } from './filmmaker-agreement.js';
 import { recoveryStore } from './viewer-recovery.js';
 import { StripeSetupError, stripeSetupStateForMode } from './setup-stripe.js';
 import { filmPrices, isPrice, rentalHours } from './prices.js';
-import { filmTaxFeeShare, tipFor } from './checkout-tips.js';
+import { feeReviewAgeSeconds, filmTaxFeeShare, tipFor } from './checkout-tips.js';
 
 
 const token = () => randomBytes(32).toString('base64url');
@@ -208,12 +208,22 @@ export function createSetupStore(db, key, paymentMode, transaction) {
       .run(hash(session), owner, token(), now + (audience === 'admin' ? 12 * 3600_000 : 14 * 86400_000), audience);
     return session;
   }
+  const awaitingTransfer = `taxPolicy='marketplace-v1' AND paidAt IS NOT NULL AND transferId IS NULL
+    AND intentId IS NOT NULL AND chargeId IS NOT NULL AND chargedTotalCents IS NOT NULL
+    AND refundedAmount=0 AND revocationReason IS NULL AND (disputeStatus IS NULL OR disputeStatus IN ('won','prevented','warning_closed'))`;
+  function overdueFeeTransfers(platform = null, limit = 100) {
+    return sql(`SELECT chargeId,intentId,paidAt,taxBasicFeeCents,cardProcessingCents,COUNT(*) OVER () AS waiting
+      FROM viewer_test_orders WHERE ${awaitingTransfer} AND (taxBasicFeeCents IS NULL OR cardProcessingCents IS NULL)
+      AND paidAt<? AND (? IS NULL OR platform=?) ORDER BY paidAt,orderId LIMIT ?`)
+      .all(Math.floor(Date.now()/1000)-feeReviewAgeSeconds,platform,platform,limit);
+  }
   const store = {
     paymentMode,
     ...programStore(db, transaction, (owner,id) => store.film(owner,id)),
     ...recoveryStore(db, key, paymentMode),
     ...couponStore(db,transaction),
-    ...analyticsReports(db, transaction),
+    ...analyticsReports(db, transaction, () => paymentMode === 'live' ? overdueFeeTransfers(null,1)[0]?.waiting ?? 0 : 0),
+    overdueFeeTransfers,
     invite(owner, audience = 'filmmaker') {
       const code = token();
       transaction(() => {
@@ -519,6 +529,14 @@ export function createSetupStore(db, key, paymentMode, transaction) {
           AND (chargeId IS NULL OR chargeId=?) AND (chargeBalanceId IS NULL OR chargeBalanceId=?)`)
         .run(cents, chargeId, balanceId, order.orderId, order.platform, order.account, order.intentId, chargeId, balanceId).changes === 1;
     },
+    monthlySalesOrders(platform,start,end,refundCharges) {
+      // Also fetch earlier sales that were refunded in this reporting month.
+      return sql(`SELECT sessionId,intentId,chargeId,paidAt,chargedTotalCents,taxCents,
+        nmQuote IS NOT NULL AS manual FROM viewer_test_orders
+        WHERE platform=? AND taxPolicy='marketplace-v1' AND paidAt IS NOT NULL AND chargeId IS NOT NULL
+        AND ((paidAt>=? AND paidAt<?) OR chargeId IN (SELECT value FROM json_each(?)))`)
+        .all(platform,start,end,JSON.stringify(refundCharges));
+    },
     nmTaxSummary(start, end) {
       return sql(`SELECT json_extract(nmQuote,'$.code') AS district,json_extract(nmQuote,'$.ratePartsPerMillion') AS ppm,
         COUNT(*) AS orders,SUM(amount) AS film,SUM(tipAmount-tipTaxCents) AS tip,SUM(taxCents) AS tax,SUM(tipTaxCents) AS tipTax,
@@ -553,10 +571,8 @@ export function createSetupStore(db, key, paymentMode, transaction) {
     },
     pendingViewerTransfers(platform = null) {
       // Rental access can expire independently of a filmmaker's payment. Only financial adjustments hold a transfer.
-      return sql(`SELECT * FROM viewer_test_orders WHERE taxPolicy='marketplace-v1' AND paidAt IS NOT NULL
-        AND taxBasicFeeCents IS NOT NULL AND cardProcessingCents IS NOT NULL AND transferId IS NULL AND transferRetryAt<=? AND (? IS NULL OR platform=?)
-        AND intentId IS NOT NULL AND chargeId IS NOT NULL AND chargedTotalCents IS NOT NULL
-        AND refundedAmount=0 AND revocationReason IS NULL AND (disputeStatus IS NULL OR disputeStatus IN ('won','prevented','warning_closed'))
+      return sql(`SELECT * FROM viewer_test_orders WHERE ${awaitingTransfer}
+        AND taxBasicFeeCents IS NOT NULL AND cardProcessingCents IS NOT NULL AND transferRetryAt<=? AND (? IS NULL OR platform=?)
         ORDER BY transferRetryAt,createdAt,orderId LIMIT 20`).all(Date.now(), platform, platform);
     },
     retryViewerTransfer(orderId) {

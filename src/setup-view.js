@@ -1,5 +1,5 @@
 import { couponPanel } from './coupons.js';
-import { reportingMonth } from './nm-tax-report.js';
+import { lastClosedMonth, reportingMonth } from './nm-tax-report.js';
 import { bucketSelection, hasVideoExtension } from './bucket-videos.js';
 import { sumFilmStats } from './analytics.js';
 import { savedPreviewSeconds } from './prices.js';
@@ -265,7 +265,11 @@ export function renderPlatformDashboard(csrf, report, metricsOnly = false, mode 
     return `<tr data-report-row="${escapeHtml(platform ? row.name : row.id)}"><th scope="row">${name}</th>${platform ? `<td>${row.films}</td>` : ''}${cells}</tr>`;
   }).join('');
   const overview = statsList(total, platformDetails);
-  if (metricsOnly) return overview + '<table><tbody>' + tableRows + '</tbody></table>';
+  const showTax = mode === 'live' && platform;
+  const alert = showTax ? `<div data-transfer-alert aria-live="polite">${report.overdueFees ? `<p class="feedback error"><a href="/setup/admin/tax-fees?overdue=1">
+    ${report.overdueFees} filmmaker transfer${report.overdueFees === 1 ? ' has' : 's have'} waited over four days for fee confirmation. Review overdue fees</a></p>` : ''}</div>` : '';
+  if (metricsOnly) return alert + overview + '<table><tbody>' + tableRows + '</tbody></table>';
+  const latestMonth = showTax ? lastClosedMonth() : null;
   const paging = pages > 1 ? `<nav class="film-actions" aria-label="Report pages">
     ${page > 1 ? `<a href="${url(owner, page - 1)}">Previous</a>` : ''} Page ${page} of ${pages}
     ${page < pages ? `<a href="${url(owner, page + 1)}">Next</a>` : ''}</nav>` : '';
@@ -273,13 +277,16 @@ export function renderPlatformDashboard(csrf, report, metricsOnly = false, mode 
     <div class="workspace-intro">${platform ? '' : '<a href="/setup/admin">All filmmakers</a>'}
       <h1>${platform ? 'Platform analytics' : escapeHtml(owner)}</h1>
       <p class="account">${platform ? makers + ' filmmakers · ' : ''}${total.films} films${total.programs ? ' · ' + total.programs + ' programs' : ''}</p></div>
-    <section class="film-card"><h2>Overview</h2>${overview}${analyticsGuide(true)}
-      ${mode === 'live' && platform ? `<form class="film-actions report-download" method="get" action="/setup/admin/new-mexico.csv">
-        <label>New Mexico sales month<input type="month" name="month" required value="${reportingMonth()}"></label>
-        <button type="submit">Download totals</button></form>
-        <small>These totals cover orders where Stream calculated New Mexico tax. Use Stripe’s tax report for orders calculated by Stripe. Review any flagged adjustments before filing.</small>` : ''}
+    ${alert}<section class="film-card"><h2>Overview</h2>${overview}${analyticsGuide(true)}
       ${mode === 'live' && platform && total.pendingTaxFees ? '<p><a href="/setup/admin/tax-fees">Review pending Stripe Tax fees</a></p>' : ''}
       ${total.transfersToReview ? '<p class="hint">Review the affected marketplace charges in Stripe. An adjustment can hold an unpaid transfer or require a reversal after funds were sent.</p>' : ''}</section>
+    ${showTax ? `<section class="film-card"><h2>Monthly sales reconciliation</h2><form class="film-actions report-download" method="post" action="/setup/admin/monthly-sales">
+        ${hidden('csrf',csrf)}<label>Sales month<input type="month" name="month" required value="${latestMonth}" max="${latestMonth}"></label>
+        <button>Reconcile sales</button></form>
+        <form class="film-actions report-download" method="get" action="/setup/admin/new-mexico.csv">
+        <label>New Mexico sales month<input type="month" name="month" required value="${reportingMonth()}"></label>
+        <button type="submit">Download totals</button></form>
+        <small>These totals cover orders where Stream calculated New Mexico tax. Use the district totals when preparing the New Mexico return.</small></section>` : ''}
     <section class="film-list"><h2>${platform ? 'Filmmakers' : total.programs ? 'Films and programs' : 'Films'}</h2>
       ${tableRows ? `<label class="analytics-columns"><input type="checkbox"> Show detailed metrics</label><div class="analytics-table" role="region" aria-label="${platform ? 'Filmmaker' : 'Film'} analytics" tabindex="0"><table><thead><tr>
         <th scope="col">${platform ? 'Filmmaker' : 'Film'}</th>${platform ? '<th scope="col">Films</th>' : ''}${headers}</tr></thead><tbody>${tableRows}</tbody></table></div>` : '<p>No results yet.</p>'}

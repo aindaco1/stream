@@ -45,7 +45,7 @@ function filmStats(filter = '', { titles = allTitles, includeLineup = false } = 
     ${filter} GROUP BY f.id) amounts`;
 }
 
-export function analyticsReports(db, transaction) {
+export function analyticsReports(db, transaction, overdueFeeCount) {
   db.exec(`CREATE INDEX IF NOT EXISTS film_owner ON films(owner);
     CREATE INDEX IF NOT EXISTS settled_orders_by_film ON viewer_test_orders(filmId,owner) WHERE paidAt IS NOT NULL;
     DROP INDEX IF EXISTS sales_by_film;`);
@@ -67,7 +67,7 @@ export function analyticsReports(db, transaction) {
           SELECT m.id AS name, COUNT(a.id) FILTER (WHERE a.id NOT LIKE 'p-%') AS films, COUNT(a.id) FILTER (WHERE a.id LIKE 'p-%') AS programs, ${totals}
           FROM roster m LEFT JOIN stats a ON a.owner=m.id GROUP BY m.id ORDER BY m.id`).all(pageSize, offset)
       : db.prepare(`SELECT * FROM (${filmStats('WHERE f.owner=?', { includeLineup: true })}) ORDER BY title COLLATE NOCASE,id LIMIT ? OFFSET ?`).all(owner, pageSize, offset);
-    return { owner, total, makers, rows, page, pages };
+    return { owner, total, makers, rows, page, pages, overdueFees:global ? overdueFeeCount() : 0 };
   }
   function programRows(owner, withDetails) {
     const details = withDetails ? `, p.metadata, p.version, p.revision, p.published, b.config, v.programId AS publishedEdition,

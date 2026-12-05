@@ -251,3 +251,22 @@ test('New Mexico district export uses local calendar boundaries and separates ma
   assert.equal(rows[1],'2026-11,02-701,7.6250,2,20.00,1.86,21.86,1.52,0.14,1.66,1');
   assert.throws(() => newMexicoReport(ctx.store,'2026-13'));
 });
+
+test('only unsettled transfers past four days awaiting fees appear in the overdue queue',async t => {
+  const ctx = await setup(t);
+  const now = Math.floor(Date.now()/1000);
+  const charge = (id,age,extra={}) => ctx.store.reconcileViewerPayment(ctx.reserve(),{...ctx.verified,
+    intentId:'pi_'+id,chargeId:'ch_'+id,paidAt:now-age,...extra});
+  charge('recent',10);
+  const old = charge('old',5*86400);
+  charge('adjusted',6*86400,{refundedAmount:100});
+  assert.equal(ctx.store.overdueFeeTransfers('acct_other').length,0);
+  const queue = () => ctx.store.overdueFeeTransfers(ctx.platform).map(row => row.chargeId);
+  assert.deepEqual(queue(),['ch_old']);
+  ctx.store.recordProcessingFee(old,old.chargeId,'txn_card',45);
+  assert.deepEqual(queue(),['ch_old']);
+  ctx.store.recordTaxFees(ctx.platform,[{chargeId:old.chargeId,feeCents:0,reference:'frr_review'}]);
+  assert.deepEqual(queue(),[]);
+  const sales = ctx.store.monthlySalesOrders(ctx.platform,now-20,now+1,[old.chargeId]);
+  assert.deepEqual(sales.map(row=>row.chargeId).sort(),['ch_old','ch_recent']);
+});

@@ -223,6 +223,7 @@ try {
   assert.match(adminPage, /Platform analytics/);
   assert.match(adminPage, /action="\/setup\/admin\/watermark"/);
   assert.match(adminPage, /new-mexico\.csv/);
+  assert.match(adminPage,/action="\/setup\/admin\/monthly-sales"/);
   console.log('Full Worker served signed-in filmmaker pages, scripts and live reports without a media runtime.');
   const csrf = adminPage.match(/name="csrf" value="([^"]+)"/)[1];
   const signedOut = await post('/setup/admin/sign-out', {csrf}, acookie);

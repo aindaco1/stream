@@ -16,6 +16,9 @@ if (overview?.hasAttribute('data-pending-fees')) {
       if (response.status === 401) finished = true;
       if (!response.ok || response.headers.get('X-Stream-Analytics') !== '1') return;
       const update = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const alert = document.querySelector('[data-transfer-alert]');
+      const freshAlert = update.querySelector('[data-transfer-alert]');
+      if (alert && freshAlert && alert.innerHTML !== freshAlert.innerHTML) alert.replaceChildren(...freshAlert.childNodes);
       for (const fresh of update.querySelectorAll('[data-report]')) {
         const card = document.querySelector('[data-report="' + CSS.escape(fresh.dataset.report) + '"]');
         if (!card) continue;
