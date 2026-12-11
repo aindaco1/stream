@@ -1,3 +1,4 @@
+import { billingPanel } from './storage-billing.js';
 import { couponPanel } from './coupons.js';
 import { lastClosedMonth, reportingMonth } from './nm-tax-report.js';
 import { bucketSelection, hasVideoExtension } from './bucket-videos.js';
@@ -86,11 +87,11 @@ function storageCard(r2, draft, csrf, chooseBucket) {
     action: choosing ? '/setup/r2' : undefined, guideAction: choosing ? '/setup/r2/location' : undefined,
     csrfToken: csrf, values: draft
   });
-  if (!connected) return card;
+  if (!connected) return billingPanel(null,null,csrf) + card;
   const actions = choosing ? '<a href="/setup/settings#storage">Cancel bucket change</a>' :
     (r2.uploads ? '<a href="/setup/r2/uploads">Replace R2 key</a>' : '<a href="/setup/r2/uploads">Enable film and thumbnail uploads</a>') +
     '<a href="/setup/settings?bucket=change#storage">Use a different bucket</a>';
-  return card + `<div class="film-actions">${actions}</div>`;
+  return card + `<div class="film-actions">${actions}</div>` + billingPanel(r2,r2.billing,csrf);
 }
 
 function priceEditor(film, csrf) {
@@ -377,7 +378,7 @@ export function renderDashboard({ csrf, owner, error, films, programs = [], orig
       'Publishing makes this film available to viewers and allows other sites to embed it.';
     return `<details class="dashboard-film" name="films" id="${escapeHtml(film.id)}"${selectionFilm === film.id ? ' open' : ''}>
       <summary><span class="film-title">${escapeHtml(film.title)}</span><span class="film-meta">${film.published ? 'Published' : 'Private'} · ${formatDuration(film.duration)}</span></summary>
-      <div class="film-panel">${preview}
+      <div class="film-panel">${preview}<p><a href="/setup/screeners/${escapeHtml(film.id)}">Screening links</a> · <a href="/setup/audience/${escapeHtml(film.id)}">Audience</a></p>
       ${film.unsupportedSubtitles?.length ? '<p class="hint">The player could not use these subtitle tracks: ' + film.unsupportedSubtitles.map(escapeHtml).join(', ') + '. Include a text, DVD or Blu-ray subtitle track when preparing the film.</p>' : ''}
       ${reports.get(film.id)}<p><a href="/setup/subtitles/${escapeHtml(film.id)}">Manage SRT subtitles</a></p>${thumbnailEditor(film, csrf)}${priceEditor(film, csrf)}${filmInfoEditor(film, csrf, fields, style, infoSaved && selectionFilm === film.id)}
       ${film.published ? embedBuilder(film, origin + path, previewOrigin + path, fields, style) : ''}
@@ -394,7 +395,7 @@ export function renderDashboard({ csrf, owner, error, films, programs = [], orig
     return `<details class="dashboard-film" name="programs" id="${id}"${selectionFilm === program.id ? ' open' : ''}>
       <summary><span class="film-title">${escapeHtml(program.title || 'Untitled program')}</span><span class="film-meta">${status} · ${count} ${count === 1 ? 'film' : 'films'}</span></summary>
       <div class="film-panel">${program.unavailableTitle ? `<p class="feedback error">Sales are paused because the original file for <strong>${escapeHtml(program.unavailableTitle)}</strong> changed or is missing. Restore the original in storage, or edit the lineup to replace or remove this title. Publish the program again to reopen sales.</p>` : ''}
-      <div class="film-actions"><a class="primary-link" href="/setup/program/${id}">Edit program</a>
+      <div class="film-actions"><a class="primary-link" href="/setup/program/${id}">Edit program</a> <a href="/setup/audience/${id}">Audience</a>
       ${count >= 2 ? `<a href="/setup/preview/${id}">Private program preview</a>` : ''}</div>
       ${reports.get(program.id)}
       ${program.published ? embedBuilder(program, origin + path, previewOrigin + path, fields, style, true) +
@@ -413,7 +414,7 @@ export function renderDashboard({ csrf, owner, error, films, programs = [], orig
     ${error ? `<div class="feedback error" role="alert">${escapeHtml(error)}</div>` : ''}
     <section class="film-card" id="overview"><h2>Overview</h2>${overview}
       <div class="analytics-links">${analyticsGuide()}<a href="/setup/settings#payments">Payment settings</a></div></section>
-    <section class="film-list" id="films"><header class="film-list-header"><h2>Films</h2><div class="film-actions">${add}</div></header>
+    <section class="film-list" id="films"><header class="film-list-header"><h2>Films</h2><div class="film-actions">${add}<a href="/setup/vimeo">Import from Vimeo</a></div></header>
       ${cards || '<p>You have no saved films yet.</p>'}</section>
     <section class="film-list" id="programs"><header class="film-list-header"><h2>Programs</h2><div class="film-actions">${continueVideo}${createProgram}</div></header>
       ${programCards || '<p>Group your films into one screening with one embed and one checkout.</p>'}</section>`, { dashboard: true, builder: items.length > 0 });

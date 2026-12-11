@@ -40,7 +40,7 @@ export class StreamRuntime extends DurableObject {
     await container.interceptOutboundHttp('192.0.2.1:80',this.ctx.exports.StoreBridge({props:{}}));
     if (!container.running) {
       const allowed = ['STREAM_STORE_TOKEN','STREAM_MAINTENANCE_SECRET','STREAM_RENTAL_SECRET','STREAM_RECOVERY_FROM',
-        'RESEND_API_KEY','STREAM_TURNSTILE_SITE_KEY','STREAM_TURNSTILE_SECRET_KEY','STREAM_SALES_TERRITORIES','STREAM_NM_MANUAL_TAX',
+        'VIMEO_CLIENT_ID','VIMEO_CLIENT_SECRET','RESEND_API_KEY','STREAM_TURNSTILE_SITE_KEY','STREAM_TURNSTILE_SECRET_KEY','STREAM_SALES_TERRITORIES','STREAM_NM_MANUAL_TAX',
         'STRIPE_CONNECT_SECRET_KEY','STRIPE_CONNECT_PUBLISHABLE_KEY','STRIPE_CONNECT_WEBHOOK_SECRET',
         'STRIPE_PLATFORM_WEBHOOK_SECRET','STRIPE_CONNECT_CLIENT_ID'];
       const secrets = Object.fromEntries(allowed.filter(key => this.env[key]).map(key => [key,this.env[key]]));
@@ -152,7 +152,7 @@ export default {
     }); }
   },
   async scheduled(event,env) {
-    const result = await env.STREAM_STORE.getByName('pilot-live').call('needsPaymentSweep',[]);
+    const result = await env.STREAM_STORE.getByName('pilot-live').call('needsMaintenance',[]);
     if (result.error) throw Error('Stream could not check for pending payment work.');
     if (result.value) await env.STREAM_RUNTIME.getByName('pilot-origin').reconcile();
   }
