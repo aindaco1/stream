@@ -1,3 +1,7 @@
+import { vimeoRunner } from './vimeo-import.js';
+import { vimeoWorkspace } from './vimeo-workspace.js';
+import { audiencePage, programAudiencePage } from './audience.js';
+import { createScreeningLink, screeningManager } from './screening-links.js';
 import { privacyPage } from './privacy-policy.js';
 import { filmmakerHome } from './filmmaker-home.js';
 import { headerSessionPath } from './workspace-page.js';
@@ -24,6 +28,7 @@ import { createFilmUploads, FilmUploadError, UPLOAD_PART_BYTES } from './film-up
 import { centerFrame } from './thumbnail-frame.js';
 import { verifyUploadAccess } from './r2-write.js';
 import { checkR2Bucket, createR2Source } from './source.js';
+import { cloudflareReport } from './storage-billing.js';
 import { guidedBucketForm, parseR2BucketUrl, R2SetupError } from './setup-r2.js';
 import { openRuntimeStore } from './runtime-store.js';
 import { bucketSelection, isBucketFileKey, listBucketVideos } from './bucket-videos.js';
@@ -142,6 +147,8 @@ export async function createSetup({
   const uploads = createFilmUploads(store, { fetchImpl: uploadFetch });
   const checkout = viewerCheckout ?? createViewerCheckout({store,env});
   const publications = createPublicFilms({ store, env, sourceFor });
+  const runImports=vimeoRunner(store,{fetchImpl:reportFetch,uploadFetch,sourceFor});
+  const kickImports=()=>{void runImports().catch(()=>console.error('Vimeo transfer retry pending.'));};
   const busy = new Set();
   const activePreviews = new Map();
 
@@ -303,6 +310,58 @@ export async function createSetup({
     if (get && path === '/setup') return redirect('/setup/settings');
     if (get && path === '/setup/settings') return display();
     const owner = session.owner;
+    if (path==='/setup/vimeo' || path==='/setup/vimeo/callback') return vimeoWorkspace({store,owner,session,env,origin,req,params:searchParams,readForm,redirect,reject,
+      page:inner=>html(200,workspacePage('Import from Vimeo',session.csrf,'<a href="/setup/dashboard">Dashboard</a><h1>Import from Vimeo</h1>'+inner)),fetchImpl:reportFetch,kick:kickImports});
+    const audiencePath = /^\/setup\/audience\/([fp]-[a-f0-9-]{36})$/.exec(path);
+    if (audiencePath && get) {
+      if (audiencePath[1].startsWith('p-')) {
+        const program=store.program(owner,audiencePath[1]);
+        return program ? html(200,workspacePage('Program audience',session.csrf,programAudiencePage(store,owner,program,searchParams))) : reject(404,'Program unavailable.');
+      }
+      const film=store.film(owner,audiencePath[1]);
+      if (film && searchParams.has('scene')) {
+        if (searchParams.get('rev')!==film.revision) return reject(409,'This film revision changed.');
+        const start=Number(searchParams.get('scene'));
+        if (!Number.isSafeInteger(start)||start<0||start>=film.duration) return reject(400,'Invalid scene position.');
+        const media=await openFilm(sourceFor({...store.credentials(owner,film.bucket),objectKey:film.objectKey}),{previewSeconds:0});
+        try {
+          if (media.revision!==film.revision) return reject(409,'The source changed.');
+          return sendMp4(await media.scene(start),commonHeaders);
+        } finally { media.close(); }
+      }
+      return film ? html(200,workspacePage('Audience',session.csrf,audiencePage(store,owner,film,searchParams))) : reject(404,'Film unavailable.');
+    }
+    const screenPath = /^\/setup\/screeners\/(f-[a-f0-9-]{36})$/.exec(path);
+    if (screenPath) {
+      const film=store.film(owner,screenPath[1]);
+      if (!film || film.programId) return reject(404,'Film unavailable.');
+      if (get) return html(200,workspacePage('Screening links',session.csrf,screeningManager(store,owner,film,session.csrf,viewerOrigin(env,origin))));
+      if (method!=='POST') return reject(405,'Use the screening form.');
+      const form=await readForm(req);
+      if (form.csrf!==session.csrf) return reject(403,'Reload the screening form.');
+      if (form.action==='create') {
+        try { await createScreeningLink(store,owner,film,form); } catch { return reject(422,'Check the screening settings and invited emails.'); }
+      } else if (!store.manageScreener(owner,film.id,form.link,form.action,form.email||'')) return reject(409,'Screening link unavailable.');
+      return redirect(path);
+    }
+    if (path === '/setup/r2/billing') {
+      if (method !== 'POST') return reject(405,'Use Storage settings.');
+      const data = await readForm(req);
+      if (data.csrf !== session.csrf) return reject(403,'Reload Storage settings.');
+      const bucket = store.maker(owner).r2;
+      if (!bucket || bucket.accountId !== data.account) return reject(409,'The storage account changed.');
+      if (data.action === 'disconnect') {
+        store.clearProvider(owner,'cf-report',data.account);
+        store.clearProvider(owner,'cf-token',data.account);
+      } else {
+        const token = data.token?.trim() || store.providerData(owner,'cf-token',data.account);
+        if (!token || !/^[!-~]{8,256}$/.test(token)) return reject(422,'Enter an account reporting token.');
+        const report = await cloudflareReport(bucket,token,reportFetch);
+        store.saveProvider(owner,'cf-token',data.account,token);
+        store.saveProvider(owner,'cf-report',data.account,report);
+      }
+      return redirect('/setup/settings#storage');
+    }
     if (path === '/setup/coupons') {
       if (method !== 'POST') return reject(405,'Use the coupon form.');
       let data;
@@ -717,7 +776,11 @@ export async function createSetup({
             }
             catch { throw new SetupError('Publishing requires a ready Stripe account, confirmed rights and access to the saved original in R2. Check your connections and try again.', 422); }
           } else throw new SetupError('Choose whether to publish this film.');
-        } else store.setFilmSettings(owner, saved.id, settingsForm(data, saved));
+        } else {
+          const settings=settingsForm(data,saved);
+          if (saved.vimeo?.original===false && settings.prices.buy) throw new SetupError('This Vimeo viewing copy can stream only. Upload an original to offer downloads.',422);
+          store.setFilmSettings(owner,saved.id,settings);
+        }
         return redirect('/setup/dashboard#' + saved.id);
       }
       if (!filmAction) return reject(404, 'Page unavailable.');

@@ -1,3 +1,4 @@
+import { serveScreener } from './screener-viewer.js';
 import { privacyPage } from './privacy-policy.js';
 import { rangeFor } from './http-range.js';
 import { workspacePage } from './setup-view.js';
@@ -29,6 +30,8 @@ const assets = new Map([
   ['/favicon.ico', ['../public/favicon.ico', 'image/x-icon']],
   ['/apple-touch-icon.png', ['../public/apple-touch-icon.png', 'image/png']],
   ['/app.js', ['../public/app.js', 'text/javascript']],
+  ['/screener.js',['../public/screener.js','text/javascript']],
+  ['/audience.js',['../public/audience.js','text/javascript']],
   ['/watch-time.js', ['../public/watch-time.js', 'text/javascript']],
   ['/airplay.js', ['../public/airplay.js', 'text/javascript']],
   ['/film-embed.js', ['./film-embed.js', 'text/javascript']],
@@ -131,7 +134,7 @@ const checkoutHeaders = {
   'X-Robots-Tag': 'noindex'
 };
 
-export async function makeServer(openMaker, { setup, publicOrigin, catalog, checkout, recovery, demoEnv = process.env, workspaceOrigin = process.env.STREAM_WORKSPACE_ORIGIN, mode = stripeMode(process.env), maxIndexes = 32 } = {}) {
+export async function makeServer(openMaker, { setup, publicOrigin, catalog, checkout, recovery, screenerStore, mailFetch = fetch, demoEnv = process.env, workspaceOrigin = process.env.STREAM_WORKSPACE_ORIGIN, mode = stripeMode(process.env), maxIndexes = 32 } = {}) {
   if (mode === 'live' && openMaker) throw new Error('Live Stream cannot serve rehearsal films.');
   if (!Number.isSafeInteger(maxIndexes) || maxIndexes < 1) throw new Error('A positive media index limit is required.');
   if (publicOrigin) {
@@ -154,7 +157,7 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
   }
   function acquire(spec, entitled, held, memberId) {
     if (stopping) throw new Error('Film service is closing.');
-    const key = spec.id ? [spec.id, spec.revision, entitled, memberId].join(':') : spec.maker;
+    const key = spec.id ? [spec.type,spec.owner,spec.id, spec.revision, entitled, memberId].join(':') : spec.maker;
     let entry = connections.get(key);
     if (!entry) {
       if (connections.size >= maxIndexes) {
@@ -164,7 +167,7 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
       }
       entry = { key, users: 0 };
       entry.ready = Promise.resolve().then(async () => spec.id ?
-        { film: await catalog.open(spec.id, { entitled, ...(spec.type === 'program' && {revision: spec.revision, memberId}) }), authority: spec.authority } : openMaker(spec.maker)
+        { film: spec.type === 'screener' ? await catalog.openScreener(spec.owner,spec.id,spec.revision) : await catalog.open(spec.id, { entitled, ...(spec.type === 'program' && {revision: spec.revision, memberId}) }), authority: spec.authority } : openMaker(spec.maker)
       ).catch(error => {
         if (connections.get(key) === entry) connections.delete(key);
         throw error;
@@ -204,6 +207,7 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
       if (publicOrigin ? host !== new URL(publicOrigin).host : !/^(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(host)) return fail(400);
       const origin = publicOrigin || 'http://' + host;
       const path = req.url.split('?')[0];
+      if (screenerStore && path.startsWith('/s/')) return await serveScreener({req,origin,path,send,body,store:screenerStore,connection,playlist,encrypt,env:demoEnv,mailFetch});
       const sendMp4 = (data, extra = {}) => {
         const mediaHeaders = { ...extra, 'Accept-Ranges': 'bytes' };
         if (!req.headers.range) return send(200, 'video/mp4', data, mediaHeaders);
@@ -334,7 +338,20 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         if (!checkout || !spec.id) return fail(404);
         if (req.method !== 'POST') return fail(405);
         if (req.headers.origin !== origin || req.headers['content-type'] !== 'text/plain') return fail(403);
-        const value = (await body(req, 512)).toString('utf8');
+        const value = (await body(req, action==='view'?12000:512)).toString('utf8');
+        if (action==='view' && value.startsWith('{')) {
+          let data; try {data=JSON.parse(value);} catch {return fail(400);}
+          if (!data || typeof data !== 'object' || !data.report || typeof data.id !== 'string') return fail(400);
+          let kind='preview';
+          if (data.paid===true) {
+            if (!grant || (spec.type==='program' && !memberId)) return fail(403);
+            const proof=await spec.authority.verifyGrant(grant,{film:spec.scope,revision:spec.revision});
+            kind=proof.access || 'rent';
+            if (!await checkout.accessAllowed({offer:spec,kind,orderId:proof.orderId,rentalExpiresAt:proof.rentalExpiresAt})) return fail(403);
+          } else if (data.paid!==false || memberId || !lookup(id)?.previewSeconds || lookup(id)?.revision!==spec.revision) return fail(403);
+          catalog.audience?.(spec,memberId,kind,data.id,JSON.stringify(data.report),data.screening);
+          return send(204,'text/plain','');
+        }
         if (action === 'restore' || action === 'redeem') {
           if (!recovery) return fail(404);
           if (action === 'restore') {
@@ -344,6 +361,7 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
           const token = recovery.redeem(spec, value);
           return token ? send(200, 'application/json', JSON.stringify({ token })) : fail(403);
         }
+        if (Buffer.byteLength(value)>512) return fail(413);
         const [first, second, duration, ...extra] = value.split(' ');
         if (extra.length) return fail(400);
         if (action === 'position') {

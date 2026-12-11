@@ -1,3 +1,4 @@
+import { billingForBucket } from './storage-billing.js';
 import { checkoutAvailability } from './filmmaker-help.js';
 import { stripeSetupStateForMode } from './setup-stripe.js';
 import { renderDashboard, renderSettingsPage } from './setup-view.js';
@@ -22,7 +23,7 @@ export function filmmakerSettings({ store, session, provider, salesTerritory, pa
       unsupportedCountry: state.unsupportedCountry, status: state.status || 'unconnected',
       reason: state.reason, businessName: state.businessName, accountId: state.accountId
     },
-    r2: r2 ? { ...r2, status: 'ready' } : { status: 'unconnected' }, draft,
+    r2: r2 ? { ...r2, status: 'ready', billing:store.providerData && billingForBucket(store,session.owner,r2) } : { status: 'unconnected' }, draft,
     chooseBucket: (path === '/setup/settings' && searchParams.get('bucket') === 'change') || ['/setup/r2', '/setup/r2/location'].includes(path),
     ...feedback
   });

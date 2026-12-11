@@ -67,6 +67,7 @@ export function createPublicFilms({ store, env = process.env, authority, platfor
         typeof film.title !== 'string' || !film.title.trim() || film.title.length > 160 || !validRights(film.rights)) return;
     const prices = filmPrices(film.prices);
     const seconds = savedPreviewSeconds(film.previewSeconds, film.duration), hours = rentalHours(film.rentalHours);
+    if (film.vimeo?.original===false && prices?.buy) return;
     if (!prices || seconds === null || hours === null || !(film.duration > seconds)) return;
     const account = seller(owner);
     if (!account && !(entitled && store.priorOrderOwner(id) === owner)) return;
@@ -172,6 +173,25 @@ export function createPublicFilms({ store, env = process.env, authority, platfor
 
   const programs = programCatalog({store,authority,checkoutConfigured,seller,privateSource,openMedia,originalFile,thumbnails});
   return Object.freeze({
+    audience(spec,member,kind,event,report,screening) {
+      if (spec.type==='program') {
+        const edition=store.programVersion(spec.id,spec.revision);
+        const target=edition?.lineup.find(m=>m.id===(member||edition.previewId));
+        if (!target) return;
+        store.recordAudience(spec.owner,target.id,target.revision,kind,event,report);
+        const measured=store.recordAudience(spec.owner,spec.id+'/'+target.id,spec.revision,kind,event,report);
+        if (measured && JSON.parse(report).startup!==null) store.recordProgramStart(spec.owner,spec.id,spec.revision,kind,screening || event);
+      } else store.recordAudience(spec.owner,spec.id,spec.revision,kind,event,report);
+    },
+    async openScreener(owner,id,revision) {
+      function entry() {
+        const f=store.film(owner,id);
+        const pinned=store.screenerVersion(owner,id,revision);
+        if (!pinned || !validRights(f?.rights)) throw unavailable();
+        return {spec:{id,owner,revision},bucket:pinned.bucket,objectKey:pinned.objectKey};
+      }
+      return openMedia(privateSource(entry(),entry),{previewSeconds:0});
+    },
     programPreview: programs.programPreview,
     openProgramPreview: programs.openProgramPreview,
     programFile: programs.programFile,

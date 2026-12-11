@@ -1,3 +1,7 @@
+import { vimeoStore } from './vimeo-store.js';
+import { audienceStore } from './audience.js';
+import { screenerStore } from './screener-store.js';
+import { providerStore } from './provider-store.js';
 import { couponStore } from './coupons.js';
 import { rentalReference } from './rental-reference.js';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
@@ -222,6 +226,10 @@ export function createSetupStore(db, key, paymentMode, transaction) {
     ...programStore(db, transaction, (owner,id) => store.film(owner,id)),
     ...recoveryStore(db, key, paymentMode),
     ...couponStore(db,transaction),
+    ...providerStore(db,key),
+    ...vimeoStore(db,transaction),
+    ...screenerStore(db,key,transaction),
+    ...audienceStore(db,transaction),
     ...analyticsReports(db, transaction, () => paymentMode === 'live' ? overdueFeeTransfers(null,1)[0]?.waiting ?? 0 : 0),
     overdueFeeTransfers,
     invite(owner, audience = 'filmmaker') {
@@ -503,6 +511,7 @@ export function createSetupStore(db, key, paymentMode, transaction) {
         AND (intentId=:intent OR chargeId=:charge) AND (:intent IS NULL OR intentId=:intent) AND (:charge IS NULL OR chargeId=:charge)`)
         .get({ platform, intent: intentId ?? null, charge: chargeId ?? null });
     },
+    needsMaintenance() { return store.needsPaymentSweep() || store.vimeoPending() || store.audienceCleanupDue() || store.screeningCleanupDue(); },
     needsPaymentSweep() {
       const now = Date.now();
       return Boolean(sql(`SELECT 1 FROM viewer_test_orders WHERE feeCheckAfter<=? AND stripeFeeCents IS NULL
@@ -767,8 +776,9 @@ export function createSetupStore(db, key, paymentMode, transaction) {
         }
       };
     },
-    saveFilm(owner, bucket, film, programId, probe) {
-      transaction(() => {
+    saveFilm(owner, bucket, film, programId, probe, importLease) {
+      return transaction(() => {
+        if (importLease && !store.vimeoLeaseActive(film.id, importLease)) return false;
         sql('INSERT INTO films VALUES(?,?,?,?)').run(film.id, owner, connectionId(owner, bucket), JSON.stringify(film));
         if (probe) store.filmProbeCache(owner, film.id).set(film.revision, probe.size, probe.media);
         if (programId) {
@@ -777,6 +787,8 @@ export function createSetupStore(db, key, paymentMode, transaction) {
           if (!assigned.changes) throw new Error('Program unavailable.');
         }
         store.clearUpload(owner, film.id);
+        if (importLease) store.vimeoRelease(film.id,importLease,'ready',probe.size);
+        return true;
       });
     },
     setFilmPrices(owner, id, prices) {

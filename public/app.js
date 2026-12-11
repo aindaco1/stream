@@ -1,3 +1,4 @@
+import { observeAudience } from './audience.js';
 import { attachSubtitles } from './subtitles.js';
 import { attachAirPlay, requestAirPlayLease } from './airplay.js';
 import { attachVideoControls } from './video-controls.js';
@@ -24,7 +25,7 @@ window.addEventListener('hashchange', () => {
 });
 
 let rendition = '', playbackGeneration = 0;
-let pendingAutoplay;
+let pendingAutoplay, programScreening;
 let stream, renewal, startupTimer, viewId, playGrant, checkout, library;
 const startupLimit = 45000;
 let counted = false, paid = false, purchase = false;
@@ -342,6 +343,7 @@ function requestPlayback() {
   stopPlayback();
   paid = true;
   newView();
+  programScreening = viewId;
   rental(resumePosition);
 }
 
@@ -416,6 +418,7 @@ video.addEventListener('playing', () => {
 video.addEventListener('ended', () => {
   if (paid) {
     if (program?.advance()) return;
+    programScreening = undefined;
     resumePosition = 0;
     fail(purchase ? 'Screening complete.' : 'Rental screening complete.');
     return;
@@ -434,3 +437,9 @@ video.addEventListener('ended', () => {
     }
   }
 });
+
+observeAudience(video, report=>{
+  const headers={'Content-Type':'text/plain'};
+  if (paid) headers.Authorization='Bearer '+playGrant;
+  fetch(mediaPrefix()+'/view',{method:'POST',headers,body:JSON.stringify({id:viewId,screening:paid?(programScreening??=viewId):viewId,paid,report}),keepalive:true,credentials:'omit'}).catch(()=>{});
+},()=>document.body.dataset.checkout==='true' && viewId);

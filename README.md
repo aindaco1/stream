@@ -37,6 +37,10 @@ Configure a Managed Turnstile widget for the workspace hostname. Set `STREAM_TUR
 
 A filmmaker can set the rental and purchase prices for a film in setup. Leaving a price blank removes that offer from new checkouts. Existing saved films start with their previous $0.99 rental. New films stay private to their filmmaker during setup. The existing public demo players and sandbox purchase rehearsal are described below.
 
+**Screening links** on a saved film creates a playback-only invitation. Choose a shared link, password or verified email list, set its expiry, and allow a number of screenings per link or per invitee. Visits do not use an allowance. A viewer can resume an admitted screening for 24 hours or until expiry. Pausing or revoking access stops new media requests. **Audience** reports measured starts, minutes played, completion and 15-second retention by cut. Program reports count a screening once across title changes. Private audience detail appears after a completed UTC day with ten distinct verified recipients for that film revision.
+
+**Import from Vimeo** reads the connected filmmaker’s library in the background. Select individual videos, a folder or the whole eligible library, then review the count, added storage and destination before importing. Stream saves each video as a private film. A streaming rendition requires separate confirmation and can only be rented or screened. Progress and retries survive closing the tab. Upload a separate SRT or poster in Stream if the source movie lacks one. [Importer setup and release checks](docs/origin-cloudflare.md#vimeo-import)
+
 **Settings** opens on Storage. Choose **Replace R2 key** to update access to the selected bucket, or **Use a different bucket** for future uploads. Storage and Payments link to their sections in the public FAQ at `/faq#storage` and `/faq#payments`, with setup guidance, fees and worked examples.
 
 Use the appearance selector on the right side of the footer to follow your system or choose **Light** or **Dark**. Your browser remembers the choice across sign-in, the FAQ, settings and the dashboard.

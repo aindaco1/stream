@@ -1,3 +1,4 @@
+import { vimeoRunner } from './vimeo-import.js';
 import { stripeMode, stripeSecretMode, publishableKeyMode } from './stripe-mode.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -42,13 +43,14 @@ const store = openRuntimeStore(join(directory, 'filmmakers'), mode);
 const catalog = createPublicFilms({ store, authority: createRentalAuthority(secret, { live }) });
 const checkout = createViewerCheckout({ store });
 if (live) store.withdrawOutsideTerritory(checkout.salesTerritory);
+const runImports=vimeoRunner(store);
 let paymentSweep;
 const retryPayments = () => {
   return paymentSweep ??= Promise.allSettled([checkout.closeWithdrawnSessions(), checkout.retryProcessingFees(), checkout.retryFilmmakerTransfers()])
     .then(results => results.every(result => result.status === 'fulfilled' && result.value !== false))
     .finally(() => { paymentSweep = undefined; });
 };
-const runSweep = () => retryPayments().then(ok => { if (!ok) console.error('Checkout reconciliation interrupted.'); });
+const runSweep = () => { store.pruneScreeningDevices(); store.pruneAudience(); void runImports().catch(()=>console.error('Vimeo transfer retry pending.')); return retryPayments().then(ok => { if (!ok) console.error('Checkout reconciliation interrupted.'); }); };
 // The Cloudflare Worker wakes the container for scheduled maintenance. Local
 // rehearsals also retry while idle, without depending on the next page visit.
 if (!container) runSweep();
@@ -56,7 +58,7 @@ const paymentTimer = !container && setInterval(runSweep,15_000);
 if (paymentTimer) paymentTimer.unref();
 const recovery = createViewerRecovery({ store });
 if (recovery && !container) checkout.indexPreviousOrders().catch(() => console.error('Recovery indexing interrupted.'));
-const server = await makeServer(null, { catalog, checkout, recovery, publicOrigin: process.env.STREAM_PUBLIC_ORIGIN });
+const server = await makeServer(null, { catalog, checkout, recovery, screenerStore:store, publicOrigin: process.env.STREAM_PUBLIC_ORIGIN });
 server.on('close', () => {
   clearInterval(paymentTimer);
   if (paymentSweep) paymentSweep.finally(() => store.close());
@@ -64,6 +66,9 @@ server.on('close', () => {
 });
 if (container) {
   const maintenance = createMaintenanceServer(process.env.STREAM_MAINTENANCE_SECRET, async () => {
+    if (store.vimeoPending()) void runImports().catch(()=>console.error('Vimeo transfer retry pending.'));
+    store.pruneScreeningDevices();
+    store.pruneAudience();
     if (!store.needsPaymentSweep()) return true;
     // A delayed or unavailable fee report must not postpone unrelated payment
     // adjustments, outstanding transfers, or withdrawn checkouts.

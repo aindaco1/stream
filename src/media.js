@@ -300,7 +300,7 @@ export async function openFilm(source, { previewSeconds = 10 } = {}) {
     const variant = label ?? (watermark ? 'screener' : '');
     const key = [start, end, preview, track?.id, variant].join('/');
     async function encode() {
-      if (remux && !track && !watermark) {
+      if (remux && !track && !watermark && (!preview || start===0)) {
         try { return await (preview ? remux.preview(end) : remux.segment(index)); }
         catch (error) { if (!/exceeds prototype|read budget|Unsupported packet timing/.test(error.message)) throw error; }
       }
@@ -348,6 +348,10 @@ export async function openFilm(source, { previewSeconds = 10 } = {}) {
         previewBytes += bytes.byteLength;
       }
       return bytes;
+    },
+    async scene(start) {
+      if (!Number.isSafeInteger(start) || start<0 || start>=duration) throw new Error('Invalid scene time.');
+      return render(start,Math.min(start+15,duration),true,0);
     },
     async segment(index, { subtitleId, watermark } = {}) {
       if (!Number.isInteger(index) || index < 0 || index >= segments.length) throw new Error('Unknown segment.');
