@@ -41,12 +41,11 @@ async function fixture(t, extra = {}) {
   }
   const workspace = await makeServer(null, { setup });
   const origin = await listen(workspace);
-  const headers = { Origin: origin, Cookie: 'stream_setup=' + cookieId };
   t.after(async () => {
     await new Promise((r) => workspace.close(r));
     await rm(directory, { recursive: true, force: true });
   });
-  return { setup, store, owner, origin, listen, session, cookieId, headers };
+  return { setup, store, owner, origin, listen, session, cookieId };
 }
 test('unpublished screener plays an encrypted fixture, charges one admission and stops delivery on revocation', async (t) => {
   const { store, owner, origin, listen, session, cookieId } = await fixture(t, {
@@ -415,4 +414,108 @@ test('OAuth callback, throttled library refresh and invalid payment prevent a tr
   });
   assert.match(await blocked.text(), /Update your primary payment method/);
   assert.equal(store.vimeoJobs(owner).length, 0);
+});
+
+test('whole-library selection spans three picker pages and a changed selection needs a fresh confirmation', async (t) => {
+  const { store, owner } = await fixture(t);
+  const account = '/users/88';
+  const data = Array.from({ length: 123 }, (_, i) => ({
+    id: String(i + 1),
+    title: 'Selection ' + i,
+    version: 'r1',
+    size: 100,
+    duration: 10,
+    original: true,
+    folderId: i < 30 ? 'jury' : 'archive',
+    folder: i < 30 ? 'Jury' : 'Archive',
+    reason: i === 122 ? 'Download unavailable' : ''
+  }));
+  store.vimeoStartIndex(owner, account);
+  for (const [index, page] of [data.slice(0, 100), data.slice(100)].entries()) {
+    const claim = store.vimeoClaimIndex();
+    store.vimeoIndexPage(owner, claim.batch, claim.lease, page, index === 0);
+  }
+  const { batch } = store.vimeoIndex(owner, account);
+  const list = (page) => store.vimeoList(owner, batch, account, page);
+  const select = (mode, ids = [], chosen = [], folder = '') =>
+    store.vimeoSelect(owner, batch, account, mode, ids, chosen, folder);
+  select('folder', [], [], 'jury');
+  assert.equal(list(1).summary.count, 30);
+  select('all');
+  assert.equal(list(3).rows.length, 23);
+  select('page', ['1'], []);
+  select('page', ['121'], []);
+  const before = list(3);
+  assert.equal(before.summary.bytes, 12000);
+  select('page', ['1', '2'], ['1']);
+  assert.equal(
+    store.vimeoQueueSelection(owner, batch, account, bucket, rights, 120, 12000, before.selectionVersion),
+    false
+  );
+  assert.ok(
+    store.vimeoQueueSelection(owner, batch, account, bucket, rights, 120, 12000, list(1).selectionVersion)
+  );
+  const jobs = [...store.vimeoJobs(owner, 1), ...store.vimeoJobs(owner, 2)];
+  assert.equal(jobs.length, 120);
+  assert.ok(jobs.every((job) => !['2', '121', '123'].includes(job.item.id)));
+  assert.equal(list(3).summary.count, 0);
+});
+
+test('mailbox verification uses the invited address and pause, resume and expiry apply to an admitted viewer', async (t) => {
+  const { store, owner, listen } = await fixture(t);
+  const id = 'f-' + randomUUID();
+  store.saveFilm(owner, bucket, {
+    id,
+    title: 'Invitation only',
+    revision: 'r1',
+    rights,
+    objectKey: 'private.mp4'
+  });
+  const expires = Date.now() + 60000;
+  const link = store.createScreener(owner, id, 'r1', {
+    label: 'Press',
+    emails: ['jury@example.test'],
+    password: null,
+    individual: false,
+    allowance: 1,
+    deadline: expires
+  });
+  const [{ token }] = store.screeningLinks(owner, id);
+  let mail;
+  const env = { RESEND_API_KEY: 'test', STREAM_RECOVERY_FROM: 'sender@example.test' };
+  const server = await makeServer(null, {
+    screenerStore: store,
+    demoEnv: env,
+    mailFetch: async (url, options) => {
+      assert.equal(url, 'https://api.resend.com/emails');
+      mail = JSON.parse(options.body);
+      return Response.json({ id: 'test' });
+    }
+  });
+  const origin = await listen(server);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = origin + '/s/' + token + '/';
+  const landing = await fetch(base);
+  const cookie = landing.headers.get('set-cookie').split(';')[0];
+  const post = (action, data) =>
+    fetch(base + action, {
+      method: 'POST',
+      headers: { Origin: origin, Cookie: cookie },
+      redirect: 'manual',
+      body: new URLSearchParams(data)
+    });
+  assert.equal((await post('request', { email: 'other@example.test' })).status, 200);
+  assert.equal(mail, undefined);
+  assert.equal((await post('request', { email: 'jury@example.test' })).status, 200);
+  assert.deepEqual(mail.to, ['jury@example.test']);
+  const code = mail.text.trim().split(/\s+/).at(-1);
+  assert.equal((await post('verify', { code })).status, 303);
+  assert.equal((await post('verify', { code })).status, 403);
+  assert.equal((await post('start', {})).status, 303);
+  store.manageScreener(owner, id, link, 'pause');
+  assert.equal((await fetch(base + 'key', { headers: { Cookie: cookie } })).status, 410);
+  store.manageScreener(owner, id, link, 'resume');
+  assert.equal((await post('start', {})).status, 303);
+  t.mock.method(Date, 'now', () => expires + 1);
+  assert.equal((await post('start', {})).status, 410);
 });

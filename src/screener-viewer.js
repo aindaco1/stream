@@ -84,7 +84,7 @@ export async function serveScreener({
           ) +
             form(
               'verify',
-              '<label>Email code <input name="code" autocomplete="one-time-code" required></label>',
+              '<label>Email code <input name="code" inputmode="numeric" maxlength="8" autocomplete="one-time-code" required></label>',
               'Verify email'
             )
         : form('unlock', password, 'Open screening')
@@ -114,7 +114,7 @@ export async function serveScreener({
           const response = await sendStreamEmail({
             key: env.RESEND_API_KEY,
             fetchImpl: mailFetch,
-            idempotencyKey: 'screen-' + code,
+            idempotencyKey: 'screen-' + randomBytes(16).toString('hex'),
             payload: {
               from,
               to: [email],
@@ -131,7 +131,7 @@ export async function serveScreener({
           '<p>If this address is invited, a verification code is on its way.</p>' +
             form(
               'verify',
-              '<label>Email code <input name="code" required autocomplete="one-time-code"></label>',
+              '<label>Email code <input name="code" inputmode="numeric" maxlength="8" required autocomplete="one-time-code"></label>',
               'Verify email'
             )
         );

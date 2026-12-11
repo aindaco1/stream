@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomInt, randomUUID } from 'node:crypto';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const hour = 3600000;
@@ -23,6 +23,10 @@ export function screenerStore(db, key, transaction) {
     createHmac('sha256', key)
       .update('screening-link/' + id)
       .digest('base64url');
+  const codeDigest = (id, device, code) =>
+    createHmac('sha256', key)
+      .update(JSON.stringify(['screening-code', id, device, code]))
+      .digest('hex');
   function active(id) {
     return sql(`SELECT l.* FROM screening_links l JOIN films f ON f.id=l.film AND f.owner=l.owner
       WHERE l.id=? AND l.state='active' AND l.deadline>?`).get(id, Date.now());
@@ -98,14 +102,20 @@ export function screenerStore(db, key, transaction) {
       const now = Date.now();
       return Boolean(
         sql(
-          'SELECT 1 FROM screening_devices WHERE verifiedUntil<? UNION ALL SELECT 1 FROM screening_codes WHERE expires<? LIMIT 1'
-        ).get(now, now)
+          `SELECT 1 FROM screening_devices WHERE verifiedUntil<? UNION ALL SELECT 1 FROM screening_codes WHERE expires<?
+           UNION ALL SELECT 1 FROM screening_links l WHERE (l.deadline<? OR l.state='revoked')
+           AND EXISTS(SELECT 1 FROM screening_guests g WHERE g.link=l.id) LIMIT 1`
+        ).get(now, now, now)
       );
     },
     pruneScreeningDevices() {
       const now = Date.now();
       sql('DELETE FROM screening_devices WHERE verifiedUntil<?').run(now);
       sql('DELETE FROM screening_codes WHERE expires<?').run(now);
+      const closed = "(SELECT id FROM screening_links WHERE deadline<=? OR state='revoked')";
+      for (const table of ['screening_guests', 'screening_devices', 'screening_codes', 'screening_counts']) {
+        sql('DELETE FROM ' + table + ' WHERE link IN ' + closed).run(now);
+      }
     },
     screeningLinks(owner, film) {
       return sql(
@@ -154,12 +164,12 @@ export function screenerStore(db, key, transaction) {
     screeningChallenge(id, device, email) {
       if (!active(id) || !sql('SELECT 1 FROM screening_guests WHERE link=? AND email=?').get(id, email))
         return;
-      const code = randomBytes(12).toString('hex');
+      const code = String(randomInt(100000000)).padStart(8, '0');
       sql('INSERT OR REPLACE INTO screening_codes VALUES(?,?,?,?,?)').run(
         id,
         hash(device),
         email,
-        hash(code),
+        codeDigest(id, device, code),
         Date.now() + 15 * 60000
       );
       return code;
@@ -171,7 +181,7 @@ export function screenerStore(db, key, transaction) {
         const guest = link.restricted
           ? sql(
               'DELETE FROM screening_codes WHERE link=? AND device=? AND digest=? AND expires>? RETURNING email'
-            ).get(id, hash(device), hash(code), Date.now())
+            ).get(id, hash(device), codeDigest(id, device, code), Date.now())
           : { email: '' };
         if (
           !guest ||
