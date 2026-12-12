@@ -63,21 +63,57 @@ export function couponStore(db,transaction) {
   };
 }
 
-export function couponPanel(csrf,{coupons=[],titles=[]}={}) {
-  const h=escapeHtml;
-  const option=(value,label,current)=>`<option value="${h(value)}"${current===value?' selected':''}>${h(label)}</option>`;
-  const form=(c={})=>`<form method="post" action="/setup/coupons" class="film-form">
-    ${hidden('csrf',csrf)}${hidden('id',c.id || '')}${hidden('version',c.version ?? '')}
-    <label>Code<input name="code" maxlength="40" required value="${h(c.code || '')}" placeholder="FESTIVAL"></label>
-    <label>Discount type<select name="type">${option('percent','Percent off',c.type)}${option('amount','US dollars off',c.type)}</select></label>
-    <label>Discount value<input name="value" type="number" min="0.01" step="0.01" required value="${c.value ? c.value/100 : ''}"></label>
-    <label>Title<select name="titleId">${option('','All films and programs',c.titleId)}${c.titleId && !titles.some(t=>t.id===c.titleId) ? option(c.titleId,'Unavailable title',c.titleId) : ''}${titles.map(t=>option(t.id,t.title,c.titleId)).join('')}</select></label>
-    <label>Offer<select name="kind">${kinds.map((k,i)=>option(k,['Rentals and purchases','Rentals only','Purchases only'][i],c.kind)).join('')}</select></label>
-    <label>Valid through (UTC, optional)<input type="date" name="ends" value="${h(c.ends || '')}"></label>
-    <label>Maximum uses (optional)<input type="number" min="1" max="1000000" name="maxUses" value="${c.maxUses ?? ''}"></label>
-    <div class="film-actions"><button name="action" value="save">${c.id?'Save changes':'Create coupon'}</button>
-    ${c.id?'<button class="secondary" name="action" value="delete" formnovalidate>Delete coupon</button>':''}</div></form>`;
-  return `<section class="film-card"><h2>Coupons</h2><p>Use one code per order. Discounts apply before tips and tax. An unfinished checkout reserves one use for up to 24 hours.</p>
-    ${coupons.map(c=>'<details><summary>'+h(c.code)+' · '+c.uses+' used or reserved</summary>'+form(c)+'</details>').join('')}
-    <h3>New coupon</h3>${form()}</section>`;
+const count = new Intl.NumberFormat('en-US');
+
+function couponUsage(coupon) {
+  if (!coupon.id) return '<p class="hint">An unfinished checkout reserves one use for up to 24 hours.</p>';
+  const { uses, maxUses } = coupon;
+  const used = count.format(uses);
+  if (!maxUses) return `<p class="coupon-usage">${used} used or reserved</p>`;
+  const text = `${used} of ${count.format(maxUses)} used or reserved`;
+  return `<div class="coupon-usage"><span>${text}</span>
+    <progress aria-label="Uses for ${escapeHtml(coupon.code)}" aria-valuetext="${text}"
+      value="${Math.min(uses, maxUses)}" max="${maxUses}"></progress></div>`;
+}
+
+export function couponPanel(csrf, { coupons = [], titles = [] } = {}) {
+  const h = escapeHtml;
+  const option = (value, label, current) =>
+    `<option value="${h(value)}"${current === value ? ' selected' : ''}>${h(label)}</option>`;
+  const today = new Date().toISOString().slice(0, 10);
+  function editor(c = {}) {
+    const missing = c.titleId && !titles.some(t => t.id === c.titleId);
+    const status = missing ? 'Title unavailable' : c.ends && c.ends < today ? 'Expired' :
+      c.maxUses && c.uses >= c.maxUses ? 'Limit reached' : '';
+    const heading = c.id ? h(c.code) : 'New coupon';
+    return `<form method="post" action="/setup/coupons" class="coupon-editor" aria-label="${heading}">
+      ${hidden('csrf', csrf)}${hidden('id', c.id || '')}${hidden('version', c.version ?? '')}
+      <header class="section-heading">
+        <div class="settings-title"><h2>${heading}</h2>${status ? `<span class="provider-status">${status}</span>` : ''}</div>
+        ${c.id ? '' : '<p>One code per order, applied before tips and tax.</p>'}
+      </header>
+      <div class="coupon-fields">
+        <div class="coupon-discount">
+          <label>Code<input name="code" minlength="2" maxlength="40" required value="${h(c.code || '')}" placeholder="FESTIVAL" spellcheck="false"></label>
+          <label>Discount type<select name="type">${option('percent', 'Percent off', c.type)}${option('amount', 'US dollars off', c.type)}</select></label>
+          <label>Discount value<input name="value" type="number" min="0.01" step="0.01" required value="${c.value ? c.value / 100 : ''}"></label>
+        </div>
+        <div class="coupon-scope">
+          <label>Title<select name="titleId">${option('', 'All films and programs', c.titleId)}${missing ? option(c.titleId, 'Unavailable title', c.titleId) : ''}${titles.map(t => option(t.id, t.title, c.titleId)).join('')}</select></label>
+          <label>Offer<select name="kind">${kinds.map((k, i) => option(k, ['Rentals and purchases', 'Rentals only', 'Purchases only'][i], c.kind)).join('')}</select></label>
+        </div>
+      </div>
+      <div class="coupon-limits section-stack" role="group" aria-label="Optional limits">
+        <div class="section-head"><h3>Limits</h3><span class="hint">Optional</span></div>
+        <div class="coupon-bounds">
+          <label>Valid through (UTC)<input type="date" name="ends" value="${h(c.ends || '')}"></label>
+          <label>Maximum uses<input type="number" min="1" max="1000000" name="maxUses" value="${c.maxUses ?? ''}" placeholder="No limit"></label>
+        </div>
+        ${couponUsage(c)}
+      </div>
+      <div class="film-actions"><button name="action" value="save">${c.id ? 'Save changes' : 'Add coupon'}</button>
+        ${c.id ? '<button class="secondary" name="action" value="delete" formnovalidate>Remove coupon</button>' : ''}</div>
+    </form>`;
+  }
+  return `<section class="film-card coupon-settings">${editor()}${coupons.map(editor).join('')}</section>`;
 }

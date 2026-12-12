@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { vimeoOAuth } from './vimeo-import.js';
+import { vimeoOAuth, vimeoProfile } from './vimeo-import.js';
 import { escapeHtml as h } from './film-embed.js';
 import { hidden } from './offer-fields.js';
 import { billingForBucket, periodEstimate, storageEstimate } from './storage-billing.js';
 
-const path = '/setup/vimeo';
+import { path, size, videos, activityView, jobControls, libraryRows, libraryView } from './vimeo-library-view.js';
+
+const connectionPath = path + '?tab=connection';
 const base = 'https://api.vimeo.com/oauth/authorize';
-const size = (n) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(n / 1e9) + ' GB';
+const pageNumber = value => Math.max(1, Math.min(100000, Number.parseInt(value, 10) || 1));
 
 export async function vimeoWorkspace({
   store,
@@ -20,6 +22,7 @@ export async function vimeoWorkspace({
   redirect,
   reject,
   page,
+  json,
   fetchImpl,
   kick
 }) {
@@ -36,71 +39,45 @@ export async function vimeoWorkspace({
     hidden('action', action) +
     inner +
     '</form>';
-  const jobPage = Math.max(1, Math.min(10000, Number.parseInt(params.get('transfers'), 10) || 1));
-  const jobs = store.vimeoJobs(owner, jobPage);
-  const history = jobs.length
-    ? '<h2>Transfers</h2>' +
-      jobs
-        .map(
-          (j) =>
-            '<p>' +
-            h(j.item.title) +
-            ' · ' +
-            h(j.status) +
-            ' · ' +
-            size(j.done) +
-            ' / ' +
-            size(j.item.size) +
-            (j.error ? ' · ' + h(j.error) : '') +
-            (j.status === 'ready' ? ' · <a href="/setup/dashboard#' + j.id + '">Open film</a>' : '') +
-            '</p>' +
-            (j.status === 'error'
-              ? form('retry', hidden('job', j.id) + '<button>Retry transfer</button>')
-              : '') +
-            (['error', 'working', 'queued'].includes(j.status)
-              ? form('cancel', hidden('job', j.id) + '<button>Cancel transfer</button>')
-              : '')
-        )
-        .join('') +
-      '<p><a href="' +
-      path +
-      '?transfers=' +
-      jobPage +
-      '">Refresh transfer status</a></p>' +
-      (jobPage > 1 ? '<a href="?transfers=' + (jobPage - 1) + '">Newer transfers</a> ' : '') +
-      (jobs.length === 100 ? '<a href="?transfers=' + (jobPage + 1) + '">Older transfers</a>' : '')
-    : jobPage > 1
-      ? '<p>No more transfers. <a href="?transfers=1">Latest transfers</a></p>'
-      : '';
-  if (!env.VIMEO_CLIENT_ID || !env.VIMEO_CLIENT_SECRET)
-    return page(
-      '<p>Vimeo import is awaiting operator connection. You can <a href="/setup/dashboard/new">upload your original</a> now.</p>' +
-        history
-    );
+  const showConnection = !connected || ['connection', 'connections'].includes(params.get('tab'));
+  const navigation = `<nav class="tab-bar subtabs" aria-label="Vimeo import">
+    ${connected ? `<a href="${path}"${showConnection ? '' : ' aria-current="page"'}>Library</a>` : ''}
+    <a href="${connectionPath}"${showConnection ? ' aria-current="page"' : ''}>Connection</a></nav>`;
+  const configured = Boolean(env.VIMEO_CLIENT_ID && env.VIMEO_CLIENT_SECRET);
+  const part = params.get('part');
   try {
     if (req.url.split('?')[0] === path + '/callback') {
+      if (!configured) return reject(503, 'Vimeo connection is unavailable.');
       const pending = store.providerData(owner, 'vimeo', 'oauth');
       if (
         post ||
         !pending ||
-        pending.until < Date.now() ||
+        !(pending.until > Date.now()) ||
         pending.session !== session.csrf ||
+        params.getAll('state').length !== 1 ||
+        params.getAll('code').length > 1 ||
         params.get('state') !== pending.state
       )
         return reject(403, 'Start Vimeo connection again.');
       store.clearProvider(owner, 'vimeo', 'oauth');
-      if (!params.get('code')) return redirect(path);
-      const connection = await vimeoOAuth(params.get('code'), callback, env, fetchImpl);
+      const code = params.get('code');
+      if (params.has('error') || !code?.trim() || code.length > 2048) return redirect(path);
+      const connection = await vimeoOAuth(code, callback, env, fetchImpl);
       if (connected && connected.account !== connection.account) {
         store.vimeoDisconnect(owner);
         store.vimeoClearLibrary(owner, '');
       }
       store.saveProvider(owner, 'vimeo', 'connection', connection);
+      if (!store.vimeoIndex(owner, connection.account)) {
+        store.vimeoStartIndex(owner, connection.account);
+        kick();
+      }
       return redirect(path);
     }
     const data = post ? await readForm(req, 16384, ['visible', 'selected']) : {};
     if (post && data.csrf !== session.csrf) return reject(403, 'Reload Vimeo import.');
     if (data.action === 'connect') {
+      if (!configured) return reject(503, 'Vimeo connection is unavailable.');
       const state = randomBytes(32).toString('hex');
       store.saveProvider(owner, 'vimeo', 'oauth', {
         state,
@@ -114,26 +91,26 @@ export async function vimeoWorkspace({
           client_id: env.VIMEO_CLIENT_ID,
           response_type: 'code',
           redirect_uri: callback,
-          scope: 'public private video_files',
+          scope: 'public private video_files email',
           state
         });
       return page(
-        '<p><a class="primary-link" href="' +
+        navigation + '<p><a class="primary-link" href="' +
           h(authorization) +
           '" rel="noreferrer">Authorize access on Vimeo</a></p>'
       );
+    }
+    if (!connected) {
+      if (part) return reject(409, 'Vimeo was disconnected.');
+      return page(navigation + `<section class="import-card"><h2>Connect your Vimeo account</h2>
+        ${configured ? '<p>Choose the Vimeo account that owns the videos you want to import.</p>' + form('connect', '<button>Connect Vimeo</button>')
+          : '<p>Vimeo import isn’t enabled on this server. <a href="/setup/dashboard/new">Upload your original</a>.</p>'}</section>`);
     }
     if (data.action === 'cancel' || data.action === 'retry') {
       store.vimeoControl(owner, data.job, data.action);
       kick();
       return redirect(path);
     }
-    if (!connected)
-      return page(
-        '<p>Connect the Vimeo account that owns your films. Stream requests read access to videos and available files.</p>' +
-          form('connect', '<button>Connect Vimeo</button>') +
-          history
-      );
     if (data.action === 'disconnect') {
       store.vimeoDisconnect(owner);
       store.clearProvider(owner, 'vimeo', 'connection');
@@ -147,49 +124,63 @@ export async function vimeoWorkspace({
       kick();
       return redirect(path);
     }
-    const index = store.vimeoIndex(owner, connected.account);
-    const control =
-      form('refresh', '<button>Load Vimeo library</button>') +
-      form('disconnect', '<button>Disconnect Vimeo</button>');
-    const heading = '<p>Connected to ' + h(connected.name || connected.account) + '.</p>';
-    if (index?.status === 'loading')
-      return page(
-        heading +
-          '<p>Reading your library in the background. Finished ' +
-          (index.page - 1) +
-          ' pages.</p><p><a href="' +
-          path +
-          '">Refresh library status</a></p>' +
-          history +
-          form('disconnect', '<button>Disconnect Vimeo</button>')
-      );
-    if (index?.status !== 'ready')
-      return page(
-        heading +
-          (index?.status === 'error'
-            ? '<p>Vimeo could not finish reading this library. Reconnect or load it again.</p>'
-            : '') +
-          control +
-          history
-      );
-    const batch = index.batch,
-      account = connected.account;
-    if (post && data.batch !== batch) return reject(409, 'Your library changed. Review the selection.');
-    const pageNo = Math.max(1, Math.min(100000, parseInt(data.page || params.get('page'), 10) || 1));
-    const folder = String(data.folder || params.get('folder') || '').slice(0, 250);
-    const url = (n) => path + '?' + new URLSearchParams({ page: n, folder });
-    const context = hidden('batch', batch) + hidden('page', pageNo) + hidden('folder', folder);
-    if (['page', 'all', 'folder', 'clear'].includes(data.action)) {
-      store.vimeoSelect(owner, batch, account, data.action, data.visible || [], data.selected || [], folder);
-      return redirect(url(pageNo));
+    if (showConnection) {
+      let profile = connected, unavailable = false;
+      try { profile = await vimeoProfile(connected, fetchImpl); }
+      catch { unavailable = true; }
+      const accountName = profile.name || connected.name || `Vimeo account ${connected.account.slice(7)}`;
+      return page(navigation + `<section class="import-card"><h2>${h(accountName)}</h2>
+        <dl class="fact-grid"><div><dt>Email address</dt><dd>${h(profile.email || (unavailable ? 'Unavailable' : 'Vimeo has not shared an email address'))}</dd></div>
+        <div><dt>Vimeo account ID</dt><dd>${h(connected.account.slice(7))}</dd></div></dl>
+        ${unavailable ? '<p class="hint">Vimeo could not refresh the account details.</p>' : ''}
+        <div class="inline-actions">${!profile.email && configured ? form('connect', '<button class="secondary">Authorize email access</button>') : ''}
+        ${form('disconnect', '<button class="secondary">Disconnect</button>')}</div></section>`);
     }
-    const { rows, total, folders, summary, selectionVersion } = store.vimeoList(
-      owner,
-      batch,
-      account,
-      pageNo,
-      folder
-    );
+    const account = connected.account;
+    let index = store.vimeoIndex(owner, account);
+    if (!index && !post && !part) {
+      store.vimeoStartIndex(owner, account);
+      kick();
+      index = store.vimeoIndex(owner, account);
+    }
+    if (part === 'index') return json({ status: index?.status || 'error' });
+    if (index?.status !== 'ready') {
+      if (part || post) return reject(409, 'Your library changed. Reopen it to continue.');
+      return page(navigation + (index?.status === 'loading'
+        ? '<section class="import-card" data-index-loading><h2><span class="import-spinner" aria-hidden="true"></span> Loading library</h2><p role="status">Reading your videos from Vimeo.</p></section>'
+        : '<section class="import-card" data-index-error><h2>Library unavailable</h2><p>Reload this page to try again.</p></section>'));
+    }
+    const batch = index.batch;
+    if ((post || part) && (post ? data.batch : params.get('batch')) !== batch) return reject(409, 'Your library changed. Review the selection.');
+    const pageNo = pageNumber(data.page || params.get('page'));
+    const url = n => n === 1 ? path : path + '?page=' + n;
+    const context = hidden('batch', batch);
+    if (['page', 'all', 'folder', 'clear'].includes(data.action)) {
+      const bulk = ['all', 'clear'].includes(data.navigate) ? data.navigate : data.action;
+      const version = store.vimeoSelect(owner, batch, account, bulk, data.visible || [], data.selected || [], data.folder || '',
+        data.version === undefined ? undefined : Number(data.version));
+      if (version === null) return reject(409, 'Your selection changed. Reopen the library.');
+      if (part === 'selection') return json({ version });
+      if (data.navigate === 'review') return redirect(path + '?step=review');
+      return redirect(url(Math.max(1, pageNo + (data.navigate === 'next' ? 1 : data.navigate === 'previous' ? -1 : 0))));
+    }
+    if (part === 'progress') {
+      const ids = params.getAll('job');
+      if (ids.length > 50) return reject(400, 'Too many transfer statuses requested.');
+      const jobs = store.vimeoJobStates(owner, account, ids);
+      const activity = store.vimeoActivity(owner, account);
+      return json({ remaining: activity.remaining, activity: activityView(activity),
+        jobs: jobs.map(job => ({ id: job.id, status: job.status, html: jobControls(job, form) })) });
+    }
+    const list = store.vimeoList(owner, batch, account, pageNo);
+    if (part === 'summary') return json({ summary: list.summary, version: list.selectionVersion });
+    if (part === 'rows') return json({ html: libraryRows(list.rows, form), next: pageNo * 50 < list.total, version: list.selectionVersion });
+    if (!post && params.get('step') !== 'review') {
+      const earlierPage = pageNumber(params.get('earlier'));
+      return page(navigation + libraryView(list, { activity: store.vimeoActivity(owner, account),
+        earlier: store.vimeoEarlierJobs(owner, account, batch, earlierPage), earlierPage, pageNo, batch, csrf: session.csrf, form }));
+    }
+    const { summary, selectionVersion } = list;
     const billing = bucket && billingForBucket(store, owner, bucket);
     if (data.action === 'import') {
       if (!bucket?.uploads || data.destination !== JSON.stringify(bucket))
@@ -227,85 +218,17 @@ export async function vimeoWorkspace({
       kick();
       return redirect(path);
     }
-    const filters =
-      '<form method="get"><label>Folder <select name="folder"><option value="">Entire library</option>' +
-      folders
-        .map(
-          (f) =>
-            '<option value="' +
-            h(f.id) +
-            '"' +
-            (folder === f.id ? ' selected' : '') +
-            '>' +
-            h(f.name) +
-            '</option>'
-        )
-        .join('') +
-      '</select></label><button>Show folder</button></form>';
-    const selection =
-      form('all', context + '<button>Select entire eligible library</button>') +
-      (folder ? form('folder', context + '<button>Select this folder</button>') : '') +
-      form('clear', context + '<button>Clear selection</button>');
-    const list = form(
-      'page',
-      context +
-        rows
-          .map(
-            (i) =>
-              '<label><input type="checkbox" name="selected" value="' +
-              h(i.id) +
-              '"' +
-              (i.selected ? ' checked' : '') +
-              (i.eligible ? '' : ' disabled') +
-              '> ' +
-              h(i.title) +
-              (i.changed ? ' · Updated cut, imports as a new film' : '') +
-              ' · ' +
-              Math.ceil(i.duration / 60) +
-              ' min · ' +
-              size(i.size) +
-              ' · ' +
-              h(
-                i.reason ||
-                  (!i.eligible
-                    ? 'Already in transfers'
-                    : i.original
-                      ? 'Original'
-                      : 'Viewing copy' + (i.height ? ' (' + i.height + 'p)' : ''))
-              ) +
-              '</label>' +
-              (i.eligible ? hidden('visible', i.id) : '')
-          )
-          .join('') +
-        '<button>Save selections on this page</button>'
-    );
-    const pages =
-      (pageNo > 1 ? '<a href="' + h(url(pageNo - 1)) + '">Previous page</a> ' : '') +
-      (pageNo * 50 < total ? '<a href="' + h(url(pageNo + 1)) + '">Next page</a>' : '');
-    const preview =
-      '<h2>Selected for import</h2><p>' +
-      summary.count +
-      ' videos · ' +
-      size(summary.bytes) +
-      ' additional storage</p>' +
-      (bucket
-        ? '<p>Destination: ' +
-          h(bucket.bucket) +
-          '. ' +
-          (Number.isFinite(billing?.bytes)
-            ? 'Current full-month storage ' +
-              storageEstimate(billing) +
-              '. Estimated full month after import: '
-            : 'Estimated monthly cost for the added Standard storage: ') +
-          storageEstimate(billing, summary.bytes) +
-          '. ' +
-          (periodEstimate(billing, summary.bytes)
-            ? 'Projected Standard storage and requests this billing period: ' +
-              periodEstimate(billing, summary.bytes) +
-              '. '
-            : '') +
-          'Full-month figures cover Standard storage only. Taxes are additional. <a href="/setup/settings#storage">Review storage and billing</a></p>'
-        : '');
+    const now = Date.now();
+    const estimate = periodEstimate(billing, summary.bytes, now);
+    const beforeImport = estimate && periodEstimate(billing, 0, now);
+    const fact = (label, value, note) => `<div><dt>${label}</dt><dd>${h(value)}${note ? `<br><small class="hint">${h(note)}</small>` : ''}</dd></div>`;
+    const preview = `<header class="section-heading"><h2>Review import</h2><p class="hint">Imported films appear privately in your Stream dashboard.</p></header>
+      <dl class="metric-strip">${fact('Videos selected', summary.count)}${fact('Additional storage', size(summary.bytes))}${fact('Destination bucket', bucket?.bucket || 'Choose a bucket')}</dl>
+      ${bucket ? `<dl class="fact-grid">${Number.isFinite(billing?.bytes) ? fact('Current full-month storage', storageEstimate(billing)) : ''}
+        ${fact(Number.isFinite(billing?.bytes) ? 'Full-month storage after import' : 'Monthly cost of added storage', storageEstimate(billing, summary.bytes))}
+        ${estimate ? fact('Estimated R2 account cost this billing period', estimate, beforeImport === estimate ? 'Same estimate before and after import' : `${beforeImport} before import`) : ''}</dl>
+        <p class="hint">Full-month estimates cover storage alone. ${estimate ? 'The billing-period estimate includes storage across all your R2 Standard buckets, the selected files for the rest of the period, and requests to read and write files at their recent rate. ' : ''}Estimates are before tax. <a href="/setup/settings#storage">Review storage and billing</a></p>` : ''}
+      ${!bucket?.uploads ? '<p class="feedback">Enable uploads in <a href="/setup/settings#storage">Storage settings</a> to import these films.</p>' : ''}`;
     const confirm =
       bucket?.uploads && summary.count
         ? form(
@@ -323,16 +246,19 @@ export async function vimeoWorkspace({
                 : '') +
               '<label><input type="checkbox" name="rights" value="yes" required> I have distribution rights for the selected videos.</label>' +
               (summary.copies
-                ? '<label><input type="checkbox" name="renditions" value="yes" required> Use ' +
-                  summary.copies +
-                  ' viewing copies for streaming only.</label>'
+                ? `<label><input type="checkbox" name="renditions" value="yes" required aria-describedby="vimeo-streaming-terms"> ${summary.copies === 1
+                    ? `Import Vimeo’s streaming version of “${h(summary.copyTitle)}”`
+                    : `Import ${summary.copies} films using Vimeo’s streaming versions`}</label>
+                  <p class="hint" id="vimeo-streaming-terms">${summary.copies === 1 ? 'Vimeo hasn’t provided the original file for this film.' : 'Vimeo hasn’t provided the original files for these films.'} Streaming versions support rentals and private screenings. Download sales require an original file.</p>`
                 : '') +
               '<button>Import ' +
-              summary.count +
-              ' videos</button>'
+              videos(summary.count) +
+              '</button>'
           )
         : '';
-    return page(heading + filters + selection + list + pages + preview + confirm + history + control);
+    return page(navigation + `<section class="import-card section-stack">${preview}
+      ${summary.count ? confirm : '<p class="empty-panel">Choose at least one eligible video to import.</p>'}
+      <a href="${path}">Back to video selection</a></section>`);
   } catch (error) {
     return page(
       '<p role="alert">' +

@@ -1,4 +1,7 @@
+import { watchSave } from './save-state.js';
+
 const form = document.querySelector('[data-film-form]');
+const draft = form && watchSave(form.querySelector('[name=intent][value=save]'));
 if (form?.querySelector('[data-video]')) mountUpload(form);
 
 if (form?.querySelector('[data-bucket-picker]')) mountFilePicker(form);
@@ -12,7 +15,7 @@ function mountFilePicker(form) {
   const preview = picker.querySelector('[data-preview-file]');
   const video = picker.querySelector('[data-file-preview]');
   const local = form.querySelector('[data-video]');
-  let cursor = '', loaded = false, listing = false, previewRequest, clip;
+  let cursor = '', listing = false, previewRequest, clip;
   async function request(action, fields, signal) {
     const response = await fetch('/setup/bucket/' + action, { method:'POST', signal, headers:{
       'X-Stream-CSRF':form.elements.csrf.value, 'X-Draft-Id':form.elements.draftId.value,
@@ -39,7 +42,6 @@ function mountFilePicker(form) {
         if (other) option.dataset.other = 'true';
         if (!existing) select.add(option);
       }
-      loaded = true;
       cursor = result.next;
       more.hidden = !cursor;
       more.textContent = 'Load more files';
@@ -101,13 +103,11 @@ function mountFilePicker(form) {
     select.replaceChildren(select.options[0], ...(keep ? [selection] : []));
     if (keep) select.value = selection.value;
     else select.dispatchEvent(new Event('change'));
-    loaded = false;
     cursor = '';
     list();
   });
   more.addEventListener('click', list);
-  picker.addEventListener('toggle', () => { if (picker.open && !loaded) list(); });
-  if (picker.open) list();
+  list();
 }
 
 function mountUpload(form) {
@@ -128,8 +128,10 @@ function mountUpload(form) {
   }
   function controls(working) {
     busy = working;
+    form.setAttribute('aria-busy', String(working));
     fileInput.disabled = form.elements.objectKey.disabled = working;
     for (const button of submitters) button.disabled = working;
+    if (!working) draft.update();
     cancel.disabled = stop;
     cancel.hidden = !current || current.complete;
   }

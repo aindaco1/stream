@@ -1,5 +1,16 @@
 # Stream roadmap
 
+## Awaiting approval for 0.2.0
+
+[PR #46](https://github.com/aindaco1/stream/pull/46) covers private links for films and saved program lineups, optional pricing, unpublish and archive, editable posters and SRT tracks, retention and download reports, library-wide Vimeo import, R2 forecasts and the public site refresh. [Changelog](CHANGELOG.md) · [Release checks](docs/release-evidence/v0.2.0.md)
+
+| Next step | Acceptance |
+| --- | --- |
+| Release the workspace | Approve the tested commit. Record a recovery point, deploy the Worker and container together, and verify both hostnames and existing purchase access. |
+| Activate optional providers | Verify owned originals and streaming-only copies on Vimeo. Exercise Cloudflare consent, token renewal, billing access and disconnect on a separate filmmaker account. |
+| Validate the audience reports | Compare a full program viewing and individual downloads with the edition and period selected. Check suppression below ten verified recipients. Leave historical download counts unavailable. |
+| Verify real devices | Complete screen reader, mobile keyboard, touch, captions, long-film and TV handoff checks. Keep any hardware results separate from the automated checks. |
+
 ## Live in the hosted pilot
 
 The November 26, 2026 release (UTC) added filmmaker-managed coupons, separate SRT tracks and rental watermark lookup. [Stream release PR](https://github.com/aindaco1/stream/pull/42)

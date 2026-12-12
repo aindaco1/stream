@@ -18,9 +18,14 @@ export async function serveScreener({
 }) {
   const route = /^\/s\/([a-f0-9-]{36}\.[\w-]{43})(?:\/(.*))?$/.exec(path);
   if (!route) return send(404, 'text/plain', 'Screening unavailable.');
-  const [, token, action] = route,
-    base = '/s/' + token + '/';
+  const [, token, routeAction] = route;
+  const base = '/s/' + token + '/';
+  let action = routeAction;
   const headers = {
+    // Native form submissions need the origin. The private link path stays out of the referrer.
+    'Referrer-Policy': 'strict-origin',
+    'X-Frame-Options': 'DENY',
+    'Cross-Origin-Resource-Policy': 'same-origin',
     'Content-Security-Policy':
       "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
   };
@@ -30,7 +35,7 @@ export async function serveScreener({
     respond(
       status,
       'text/html; charset=utf-8',
-      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Private screening · Stream</title><link rel="stylesheet" href="/site-frame.css"><link rel="stylesheet" href="/filmmaker.css"></head><body><main class="setup-shell"><h1>Private screening</h1>' +
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Private screening · Stream</title><link rel="stylesheet" href="/site-frame.css"><link rel="stylesheet" href="/filmmaker.css"><link rel="stylesheet" href="/filmmaker-dark.css" media="(prefers-color-scheme: dark)"></head><body><main class="setup-shell"><h1>Private screening</h1>' +
         inner +
         '</main></body></html>'
     );
@@ -71,7 +76,7 @@ export async function serveScreener({
     h(button) +
     '</button></form>';
   const password = link.password
-    ? '<label>Password <input name="password" type="password" required maxlength="200"></label>'
+    ? '<label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>'
     : '';
   function unlock() {
     return page(
@@ -79,7 +84,7 @@ export async function serveScreener({
       link.restricted
         ? form(
             'request',
-            password + '<label>Invited email <input name="email" type="email" required></label>',
+            password + '<label>Invited email <input name="email" type="email" autocomplete="email" required></label>',
             'Email my code'
           ) +
             form(
@@ -92,9 +97,22 @@ export async function serveScreener({
   }
   const access = () => store.screeningAccess(link.id, device);
   const state = access();
+  const isProgram = link.film.startsWith('p-');
+  const program = isProgram && state && store.screeningProgramVersion(link.owner, link.film, link.revision);
+  if (isProgram && state && !program) return unavailable();
+  const item = /^item\/(0|[1-9]\d{0,2})\/(.*)$/.exec(action);
+  const index = item && Number(item[1]);
+  const member = item && program?.lineup?.[index];
+  if (item) {
+    if (!member || !state.session || (req.method === 'POST' && item[2] !== 'progress')) return unavailable();
+    action = item[2];
+  }
   if (req.method === 'POST') {
     if (req.headers.origin !== origin) return respond(403, 'text/plain', 'Open the form on Stream.');
+    if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/x-www-form-urlencoded')
+      return respond(415, 'text/plain', 'Use the screening form.');
     const data = new URLSearchParams((await body(req, 16384)).toString());
+    if (new Set(data.keys()).size !== data.size) return respond(400, 'text/plain', 'Duplicate form fields.');
     if (['request', 'unlock', 'verify'].includes(action)) {
       if (!store.screeningAttempt(link.id))
         return respond(429, 'text/plain', 'Please try again in a minute.');
@@ -145,18 +163,18 @@ export async function serveScreener({
       return store.admitScreening(link.id, device)
         ? redirect()
         : page(403, '<p>No screening is available. Contact the sender.</p>');
-    if (state?.session && action === 'progress') {
+    if (state?.session && action === 'progress' && (!isProgram || member)) {
       if (data.get('session') !== state.session) return unavailable();
       store.recordAudience(
         link.owner,
-        link.film,
+        member ? link.film + '/' + member.id : link.film,
         link.revision,
         'screener',
         state.session,
         data.get('report'),
         state.verifiedRecipient
       );
-      if (data.get('ended') === '1') store.finishScreening(link.id, device, state.session);
+      if (data.get('ended') === '1' && (!program || index === program.lineup.length - 1)) store.finishScreening(link.id, device, state.session);
       return respond(204, 'text/plain', '');
     }
     return unavailable();
@@ -164,21 +182,25 @@ export async function serveScreener({
   if (req.method !== 'GET' && req.method !== 'HEAD')
     return respond(405, 'text/plain', 'Use the screening link.');
   if (!state) return !action ? unlock() : unavailable();
-  const film = store.screenerVersion(link.owner, link.film, link.revision);
-  if (!film || film.revision !== link.revision) return unavailable();
+  const film = member || (!program && store.screenerVersion(link.owner, link.film, link.revision));
+  if (!film && !program) return unavailable();
   if (!action && !state.session)
     return page(
       200,
       '<h2>' +
-        h(film.title) +
+        h(program ? program.title : film.title) +
         '</h2><p>Expires ' +
         h(new Date(link.deadline).toUTCString()) +
         '. ' +
         (state.remaining === null ? 'Unlimited screenings.' : state.remaining + ' screenings remaining.') +
         ' You can resume an admitted screening for up to 24 hours before expiry.</p>' +
-        (state.remaining === 0 ? '' : form('start', '', 'Play film'))
+        (state.remaining === 0 ? '' : form('start', '', program ? 'Play program' : 'Play film'))
     );
   if (!state.session) return unavailable();
+  if (program && !member) {
+    if (action) return unavailable();
+    return respond(303, 'text/plain', '', { Location: base + 'item/' + state.member + '/' });
+  }
   const { film: media } = await connection(
     { id: film.id, revision: film.revision, owner: link.owner, type: 'screener' },
     true
@@ -190,6 +212,10 @@ export async function serveScreener({
   if (bitmap && !media.subtitleTracks.some((t) => t.format === 'bitmap' && t.id === bitmap))
     return unavailable();
   if (!action) {
+    if (member) store.screenProgramMember(link.id, device, state.session, index);
+    const lineup = program ? '<nav aria-label="Screening order"><ol>' + program.lineup.map((entry, i) =>
+      '<li><a href="' + base + 'item/' + i + '/"' + (i === index ? ' aria-current="page"' : '') + '>' + h(entry.title) + '</a></li>').join('') + '</ol></nav>' : '';
+    const next = program && index + 1 < program.lineup.length ? '../' + (index + 1) + '/' : '';
     const pictures = media.subtitleTracks.filter((t) => t.format === 'bitmap');
     const selector = pictures.length
       ? '<form method="get"><label>Picture subtitles <select name="subtitle"><option value="">Off</option>' +
@@ -210,8 +236,9 @@ export async function serveScreener({
     return page(
       200,
       '<h2>' +
-        h(film.title) +
-        '</h2><video controls autoplay playsinline preload="none" data-duration="' +
+        h(program ? program.title : film.title) +
+        '</h2>' + (member ? '<p>' + (index + 1) + ' of ' + program.lineup.length + ' · ' + h(member.title) + '</p>' : '') + '<video aria-label="' + h(film.title) + '" controls autoplay playsinline preload="none" data-home="' + h(base) +
+        '" data-member="' + h(member?.id || '') + '" data-next="' + h(next) + '" data-duration="' +
         media.duration +
         '" data-session="' +
         h(state.session) +
@@ -234,11 +261,11 @@ export async function serveScreener({
           )
           .join('') +
         '</video>' +
-        selector +
+        selector + lineup +
         '<p role="status"></p><script src="/hls.js"></script><script type="module" src="/screener.js"></script>'
     );
   }
-  const key = Buffer.from(store.screeningMediaKey(link.id, state.session), 'hex');
+  const key = Buffer.from(store.screeningMediaKey(link.id, member ? state.session + '/' + member.id : state.session), 'hex');
   if (action === 'index.m3u8')
     return respond(200, 'application/vnd.apple.mpegurl', playlist(media.segments, bitmap));
   if (action === 'key') return respond(200, 'application/octet-stream', key);

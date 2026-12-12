@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { filmmakerHome } from '../src/filmmaker-home.js';
+import { privacyPage } from '../src/privacy-policy.js';
 import { renderFilmmakerFaq } from '../src/filmmaker-help.js';
 import { renderSettingsPage, renderStripeCountryForm } from '../src/setup-view.js';
 import { payoutCountryOptions } from '../src/payout-countries.js';
@@ -59,4 +61,21 @@ test('the FAQ explains marketplace tax and separates sandbox testing from live o
   assert.match(faq, /test charge can show zero tax/);
   assert.match(faq, /marketplace registrations, filing and remittance/);
   assert.match(faq, /https:\/\/docs\.stripe\.com\/tax\/testing/);
+});
+
+test('public feature links land on the corresponding FAQ sections and explain access limits', () => {
+  const home = filmmakerHome();
+  const faq = renderFilmmakerFaq('live');
+  for (const topic of ['screening-links','vimeo','dashboard-analytics']) {
+    assert.ok(home.includes('href="/faq#' + topic + '"'));
+  }
+  for (const [,id] of home.matchAll(/href="\/faq#([^"]+)"/g)) {
+    assert.equal(faq.split('id="' + id + '"').length, 2, id);
+  }
+  for (const fact of ['without publishing', 'verified recipients', '24 hours', 'Select All', 'separate free allowances'])
+    assert.ok(faq.includes(fact), fact);
+  const policy = privacyPage();
+  for (const fact of ['invited addresses','link-specific cookie','transfer status','verified recipients','Disconnect reporting'])
+    assert.ok(policy.includes(fact),fact);
+  assert.doesNotMatch(privacyPage({viewer:true}), /rel="canonical"/);
 });

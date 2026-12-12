@@ -1,10 +1,11 @@
+import { canonical, discoveryFile } from '../src/public-discovery.js';
 import { privacyPage } from '../src/privacy-policy.js';
 import playerTemplate from '../public/player.html';
 import movieSizes from '../.local/worker-assets/movie-sizes.json' with { type: 'json' };
 import { examplePath, exampleCheckout } from '../src/example-checkout.js';
-import { exampleHeaders, examplePlayer } from '../src/player-page.js';
+import { editorPosterFrame, editorPosterHeaders, exampleHeaders, examplePlayer } from '../src/player-page.js';
 import { rangeFor } from '../src/http-range.js';
-import { filmmakerSettings, filmmakerDashboard, workspaceCsp, dashboardCsp } from '../src/filmmaker-pages.js';
+import { filmmakerSettings, filmmakerDashboard, workspaceCsp, settingsCsp, dashboardCsp } from '../src/filmmaker-pages.js';
 import { stripeSetupConfiguration } from '../src/setup-stripe.js';
 import { exampleMedia, workspaceAssets } from '../src/workspace-assets.js';
 import { filmmakerHome } from '../src/filmmaker-home.js';
@@ -71,9 +72,18 @@ export function routeWorkspace(request, env, { signupOnly = false } = {}) {
   if (url.origin !== env.STREAM_PUBLIC_ORIGIN) return new Response('Unknown host.', { status: 404 });
   const path = url.pathname;
   const read = request.method === 'GET' || request.method === 'HEAD';
+  const file = read && discoveryFile(path);
+  if (file) return new Response(request.method === 'HEAD' ? null : file.body, {
+    headers: { 'Content-Type':file.type, 'X-Content-Type-Options':'nosniff', 'Cache-Control':'public, max-age=3600' }
+  });
   if (read && Object.hasOwn(workspaceAssets, path)) {
     return Object.hasOwn(exampleMedia, path) ? homeMovie(request, env.ASSETS, movieSizes[path]) : env.ASSETS.fetch(request);
   }
+  if (read && path === '/poster-frame') return new Response(request.method === 'HEAD' ? null : editorPosterFrame(playerTemplate, {
+    mode: 'live', payable: true, checkout: {salesTerritory: liveSalesTerritory(env.STREAM_SALES_TERRITORIES)}, recovery: Boolean(streamSender(env))
+  }), {
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', ...editorPosterHeaders }
+  });
   if (read && path === examplePath) return new Response(request.method === 'HEAD' ? null : examplePlayer(playerTemplate), {
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex', ...exampleHeaders }
@@ -100,7 +110,7 @@ export async function workspaceResponse(
   if (get && path === headerSessionPath) {
     return new Response(request.method === 'HEAD' ? null : JSON.stringify(headerSession(store, request.headers.get('cookie'), true)), {
       headers: {'Content-Type':'application/json', 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff',
-        'Cross-Origin-Resource-Policy':'same-origin'}
+        'Cross-Origin-Resource-Policy':'same-origin', 'X-Robots-Tag':'noindex'}
     });
   }
   const admins = path === '/setup/admin' || path.startsWith('/setup/admin/');
@@ -119,7 +129,8 @@ export async function workspaceResponse(
         'Content-Security-Policy': csp,
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'DENY',
-        'X-Robots-Tag': 'noindex',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+        'X-Robots-Tag': get && status === 200 && canonical(path) === origin + path ? 'index, follow' : 'noindex',
         ...extra
       }
     });
@@ -138,7 +149,7 @@ export async function workspaceResponse(
   if (get && ['/faq', '/setup/faq', '/setup/admin/faq'].includes(path)) {
     return response(
       200,
-      workspacePage('FAQ', session?.csrf, renderFilmmakerFaq('live', env.STREAM_WORKSPACE_PHASE === 'full' ? liveSalesTerritory(env.STREAM_SALES_TERRITORIES) : 'closed'), { faq: true, admin: admins })
+      workspacePage('FAQ', path === '/faq' ? null : session?.csrf, renderFilmmakerFaq('live', env.STREAM_WORKSPACE_PHASE === 'full' ? liveSalesTerritory(env.STREAM_SALES_TERRITORIES) : 'closed'), { faq: true, admin: admins, publicPath: path })
     );
   }
   const edition = agreementModeForPath(path);
@@ -196,7 +207,7 @@ export async function workspaceResponse(
     const analytics = full && request.headers.has('X-Stream-Analytics');
     if (analytics && (!session || request.headers.get('X-Stream-Analytics') !== session.csrf)) return reject(401, 'Sign in again.');
     if (!session) return redirect(signInPath);
-    const headers = { 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': workspaceCsp };
+    const headers = { 'Referrer-Policy': 'strict-origin', 'Content-Security-Policy': workspaceCsp };
     if (admins) {
       const report = store.platformReport(url.searchParams.get('maker'), Number(url.searchParams.get('page') || 1));
       if (!report) return reject(404, 'Filmmaker unavailable.');
@@ -206,12 +217,12 @@ export async function workspaceResponse(
     }
     const dashboard = path === '/setup/dashboard';
     if (full) {
-      if (dashboard) headers['Content-Security-Policy'] = dashboardCsp(hostedViewerOrigin);
+      headers['Content-Security-Policy'] = dashboard ? dashboardCsp(hostedViewerOrigin) : settingsCsp;
       if (dashboard && analytics) headers['X-Stream-Analytics'] = '1';
       if (request.method === 'HEAD') return response(200, null, headers);
       const markup = dashboard
         ? filmmakerDashboard({ store, session, searchParams: url.searchParams, viewer: hostedViewerOrigin, metricsOnly: analytics })
-        : filmmakerSettings({ store, session, path, searchParams: url.searchParams,
+        : filmmakerSettings({ store, session, env, path, searchParams: url.searchParams,
           provider: stripeSetupConfiguration(env, origin, 'live'), salesTerritory: liveSalesTerritory(env.STREAM_SALES_TERRITORIES) });
       return response(200, markup, headers);
     }

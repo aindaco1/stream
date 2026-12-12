@@ -1,5 +1,7 @@
 import { createHash, createHmac, randomInt, randomUUID } from 'node:crypto';
 
+import { isProgramId, validRights } from './program-store.js';
+
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const hour = 3600000;
 
@@ -12,6 +14,8 @@ export function screenerStore(db, key, transaction) {
     CREATE TABLE IF NOT EXISTS screening_versions(owner TEXT,film TEXT,revision TEXT,title TEXT,bucket TEXT,objectKey TEXT,
       PRIMARY KEY(owner,film,revision));
     CREATE INDEX IF NOT EXISTS screening_by_film ON screening_links(owner,film);
+    CREATE TABLE IF NOT EXISTS screening_program_versions(owner TEXT,program TEXT,revision TEXT,title TEXT,lineup TEXT,
+      PRIMARY KEY(owner,program,revision));
     CREATE TABLE IF NOT EXISTS screening_guests(link TEXT NOT NULL, email TEXT NOT NULL, PRIMARY KEY(link,email));
     CREATE TABLE IF NOT EXISTS screening_devices(link TEXT NOT NULL, device TEXT NOT NULL, email TEXT NOT NULL,
       verifiedUntil INTEGER NOT NULL, admittedUntil INTEGER NOT NULL DEFAULT 0, session TEXT, PRIMARY KEY(link,device));
@@ -19,6 +23,32 @@ export function screenerStore(db, key, transaction) {
     CREATE TABLE IF NOT EXISTS screening_codes(link TEXT NOT NULL, device TEXT NOT NULL, email TEXT NOT NULL,
       digest TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(link,device));
     CREATE TABLE IF NOT EXISTS screening_limits(link TEXT PRIMARY KEY, since INTEGER NOT NULL,n INTEGER NOT NULL);`);
+  transaction(() => {
+    if (!sql('PRAGMA table_info(screening_devices)').all().some(column => column.name === 'member'))
+      db.exec('ALTER TABLE screening_devices ADD COLUMN member INTEGER NOT NULL DEFAULT 0');
+  });
+  const pinFilm = sql(`INSERT OR IGNORE INTO screening_versions SELECT f.owner,f.id,f.metadata->>'$.revision',
+    f.metadata->>'$.title',b.config,f.metadata->>'$.objectKey' FROM films f JOIN buckets b ON b.id=f.bucket_id AND b.owner=f.owner
+    WHERE f.owner=? AND f.id=? AND f.metadata->>'$.revision'=?`);
+  function pinProgram(owner, programId, version) {
+    const row = sql('SELECT metadata FROM programs WHERE owner=? AND id=? AND version=?').get(owner, programId, version);
+    if (!row) throw Error('Program changed.');
+    const program = JSON.parse(row.metadata);
+    if (program.archived || !program.title || !validRights(program.rights) || program.members.filter(m => m.role === 'film').length < 2)
+      throw Error('Save a title, two films and program rights first.');
+    const rows = sql(`SELECT f.id,f.metadata FROM json_each(?) m JOIN films f ON f.id=m.value->>'$.filmId'
+      JOIN buckets b ON b.id=f.bucket_id AND b.owner=f.owner WHERE f.owner=?`).all(JSON.stringify(program.members),owner);
+    const films = new Map(rows.map(row => [row.id, JSON.parse(row.metadata)]));
+    const lineup = program.members.map(({filmId,role,title}) => {
+      const film = films.get(filmId);
+      if (!film?.revision || film.archived || !film.objectKey || !validRights(film.rights)) throw Error('Lineup unavailable.');
+      pinFilm.run(owner,filmId,film.revision);
+      return {id:filmId,revision:film.revision,role,title:title || film.title};
+    });
+    const revision = createHash('sha256').update(JSON.stringify([program.title,lineup])).digest('base64url');
+    sql('INSERT OR IGNORE INTO screening_program_versions VALUES(?,?,?,?,?)').run(owner,programId,revision,program.title,JSON.stringify(lineup));
+    return revision;
+  }
   const sign = (id) =>
     createHmac('sha256', key)
       .update('screening-link/' + id)
@@ -28,8 +58,8 @@ export function screenerStore(db, key, transaction) {
       .update(JSON.stringify(['screening-code', id, device, code]))
       .digest('hex');
   function active(id) {
-    return sql(`SELECT l.* FROM screening_links l JOIN films f ON f.id=l.film AND f.owner=l.owner
-      WHERE l.id=? AND l.state='active' AND l.deadline>?`).get(id, Date.now());
+    return sql(`SELECT l.* FROM screening_links l WHERE l.id=? AND l.state='active' AND l.deadline>?
+      AND (EXISTS(SELECT 1 FROM films f WHERE f.id=l.film AND f.owner=l.owner) OR EXISTS(SELECT 1 FROM programs p WHERE p.id=l.film AND p.owner=l.owner))`).get(id, Date.now());
   }
   function deviceFor(link, device) {
     return sql(`SELECT d.* FROM screening_devices d WHERE link=? AND device=? AND verifiedUntil>?
@@ -63,39 +93,36 @@ export function screenerStore(db, key, transaction) {
       const link = active(id);
       if (link) countFunnel(link, 1, 0);
     },
-    createScreener(owner, film, revision, { label, password, deadline, allowance, individual, emails }) {
+    createScreener(owner, film, revision, { label, password, deadline, allowance, individual, emails }, programVersion) {
       const id = randomUUID();
       return transaction(() => {
-        const result =
-          sql(`INSERT INTO screening_links(id,owner,film,revision,label,password,deadline,allowance,individual,restricted)
-          SELECT ?,owner,id,?,?,?,?,?,?,? FROM films WHERE id=? AND owner=? AND json_extract(metadata,'$.revision')=?`).run(
-            id,
-            revision,
-            label,
-            password,
-            deadline,
-            allowance,
-            Number(individual),
-            Number(emails.length > 0),
-            film,
-            owner,
-            revision
-          );
-        if (!result.changes) throw Error('Film changed.');
-        sql(`INSERT OR IGNORE INTO screening_versions SELECT f.owner,f.id,?,json_extract(f.metadata,'$.title'),b.config,json_extract(f.metadata,'$.objectKey')
-          FROM films f JOIN buckets b ON b.id=f.bucket_id AND b.owner=f.owner WHERE f.owner=? AND f.id=?`).run(
-          revision,
-          owner,
-          film
-        );
+        if (isProgramId(film)) revision = pinProgram(owner,film,programVersion);
+        else {
+          if (!sql("SELECT 1 FROM films WHERE owner=? AND id=? AND metadata->>'$.revision'=? AND metadata->>'$.archived' IS NOT 1").get(owner,film,revision))
+            throw Error('Film changed.');
+          pinFilm.run(owner,film,revision);
+        }
+        sql(`INSERT INTO screening_links(id,owner,film,revision,label,password,deadline,allowance,individual,restricted)
+          VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id,owner,film,revision,label,password,deadline,allowance,Number(individual),Number(emails.length > 0));
         for (const email of emails) sql('INSERT INTO screening_guests VALUES(?,?)').run(id, email);
         return id;
       });
     },
+    screeningProgramVersions(owner, program) {
+      return sql('SELECT title,revision FROM screening_program_versions WHERE owner=? AND program=? ORDER BY rowid DESC').all(owner,program);
+    },
+    screeningProgramVersion(owner, program, revision) {
+      const row = sql('SELECT title,lineup FROM screening_program_versions WHERE owner=? AND program=? AND revision=?').get(owner,program,revision);
+      return row && {title:row.title,lineup:JSON.parse(row.lineup)};
+    },
+    screenProgramMember(link, device, session, index) {
+      sql('UPDATE screening_devices SET member=? WHERE link=? AND device=? AND session=?').run(index,link,hash(device),session);
+    },
     screenerVersion(owner, film, revision) {
-      const row = sql(
-        'SELECT title,bucket,objectKey FROM screening_versions WHERE owner=? AND film=? AND revision=?'
-      ).get(owner, film, revision);
+      // Follow title edits only for the same cut. The link always plays its pinned media.
+      const row = sql(`SELECT COALESCE(f.metadata->>'$.title',s.title) AS title,s.bucket,s.objectKey
+        FROM screening_versions s LEFT JOIN films f ON f.owner=s.owner AND f.id=s.film AND f.metadata->>'$.revision'=s.revision
+        WHERE s.owner=? AND s.film=? AND s.revision=?`).get(owner, film, revision);
       return row && { ...row, id: film, revision, bucket: JSON.parse(row.bucket) };
     },
     screeningCleanupDue() {
@@ -119,7 +146,7 @@ export function screenerStore(db, key, transaction) {
     },
     screeningLinks(owner, film) {
       return sql(
-        'SELECT id,label,state,deadline,allowance,individual,revision,restricted FROM screening_links WHERE owner=? AND film=? ORDER BY rowid DESC'
+        'SELECT id,label,state,deadline,allowance,individual,revision,restricted, password IS NOT NULL AS hasPassword FROM screening_links WHERE owner=? AND film=? ORDER BY rowid DESC'
       )
         .all(owner, film)
         .map((row) => ({
@@ -207,6 +234,7 @@ export function screenerStore(db, key, transaction) {
       return {
         session: d.admittedUntil > Date.now() ? d.session : null,
         remaining: balance(link, d.email),
+        member: d.member,
         verifiedRecipient: d.email
           ? createHmac('sha256', key)
               .update(JSON.stringify(['audience', link.owner, link.film, d.email]))
@@ -228,7 +256,7 @@ export function screenerStore(db, key, transaction) {
         countFunnel(link, 0, 1);
         const end = Math.min(link.deadline, Date.now() + 24 * hour);
         sql(
-          'UPDATE screening_devices SET admittedUntil=?,verifiedUntil=?,session=? WHERE link=? AND device=?'
+          'UPDATE screening_devices SET member=0,admittedUntil=?,verifiedUntil=?,session=? WHERE link=? AND device=?'
         ).run(end, end, randomUUID(), id, d.device);
         return true;
       });

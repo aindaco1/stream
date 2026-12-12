@@ -1,6 +1,4 @@
 import { safeVtt } from './media-compat.js';
-import { escapeHtml } from './film-embed.js';
-import { hidden } from './offer-fields.js';
 
 export const maxSrtBytes = 512 * 1024;
 export function readSrt(bytes, duration) {
@@ -34,20 +32,28 @@ export function subtitleInfo(language, label, kind) {
   return {language,label,kind};
 }
 
-export function subtitleEditor(film, csrf, tracks) {
-  const h = escapeHtml;
-  const form = track => `<form class="film-form" method="post" enctype="multipart/form-data">
-    ${hidden('csrf',csrf)}${hidden('track',track?.id ?? '')}${hidden('revision',film.revision)}
-    <label>Track label<input name="label" maxlength="60" required value="${h(track?.label ?? '')}" placeholder="English SDH"></label>
-    <label>Language tag<input name="language" required maxlength="40" value="${h(track?.language ?? '')}" placeholder="en"></label>
-    <label>Track type<select name="kind"><option value="subtitles">Subtitles</option><option value="captions"${track?.kind==='captions'?' selected':''}>Captions (SDH)</option></select></label>
-    <label>SRT file<input type="file" name="file" accept=".srt" required></label>
-    <div class="film-actions"><button name="action" value="save">${track ? 'Replace track' : 'Add track'}</button>
-    ${track ? '<button class="secondary" name="action" value="remove" formnovalidate>Remove track</button>' : ''}</div></form>`;
-  const back = film.programId ? '<a href="/setup/program/'+h(film.programId)+'">Back to program</a>' :
-    '<a href="/setup/dashboard#'+h(film.id)+'">Back to Dashboard</a>';
-  return `${back}<h1>Subtitles for ${h(film.title)}</h1>
-    <p>Upload UTF-8 SRT files up to 512 KiB. The viewer can select them alongside embedded tracks.</p>
-    ${tracks.map(t=>'<details class="film-card"><summary>'+h(t.label)+' · '+h(t.language)+'</summary>'+form(t)+'</details>').join('')}
-    <section class="film-card"><h2>Add a subtitle track</h2>${form()}</section>`;
+export async function subtitleEdits(data, duration) {
+  let original;
+  try { original = JSON.parse(data.get('originalTracks')); } catch { throw Error('Reload the subtitle editor and try again.'); }
+  const ids = data.getAll('track');
+  const [labels, languages, kinds, files] = ['label','language','kind','file'].map(name => data.getAll(name));
+  const removed = new Set(data.getAll('remove'));
+  const existingIds = ids.filter(Boolean);
+  if (!Array.isArray(original) || original.some(id => typeof id !== 'string') ||
+      [labels, languages, kinds, files].some(fields => fields.length !== ids.length) ||
+      ids.some(id => typeof id !== 'string' || (id && !original.includes(id))) ||
+      new Set(existingIds).size !== existingIds.length) throw Error('Reload the subtitle editor and try again.');
+  const rows = [];
+  for (const [i, id] of ids.entries()) {
+    const file = files[i];
+    if (file !== '' && typeof file?.arrayBuffer !== 'function') throw Error('Choose an SRT file.');
+    if ((id && removed.has(id)) || (!id && !file.name && !labels[i] && !languages[i] && kinds[i] === 'subtitles')) continue;
+    const track = subtitleInfo(languages[i], labels[i], kinds[i]);
+    if (!id || file.name) {
+      if (!/\.srt$/i.test(file.name)) throw Error('Choose an SRT file for each new track.');
+      track.vtt = readSrt(new Uint8Array(await file.arrayBuffer()), duration);
+    }
+    rows.push({id, ...track});
+  }
+  return {original, rows};
 }

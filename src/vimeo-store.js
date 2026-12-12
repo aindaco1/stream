@@ -12,6 +12,7 @@ export function vimeoStore(db, transaction) {
     CREATE TABLE IF NOT EXISTS vimeo_indexes(owner TEXT PRIMARY KEY,account TEXT,batch TEXT,status TEXT,page INTEGER,lease TEXT,until INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS vimeo_selections(owner TEXT,batch TEXT,version INTEGER NOT NULL,PRIMARY KEY(owner,batch));
     CREATE TABLE IF NOT EXISTS vimeo_cooldowns(account TEXT PRIMARY KEY, until INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS vimeo_selected_source ON vimeo_library(owner,source) WHERE selected=1;
     CREATE INDEX IF NOT EXISTS vimeo_work ON vimeo_jobs(status,nextAt,until)`);
   function owned(job, lease) {
     return sql("SELECT 1 FROM vimeo_jobs WHERE id=? AND lease=? AND status='working' AND until>?").get(
@@ -24,11 +25,17 @@ export function vimeoStore(db, transaction) {
     "json_extract(item,'$.reason')='' AND NOT EXISTS(SELECT 1 FROM vimeo_jobs j WHERE j.owner=vimeo_library.owner AND j.account=? AND j.source=vimeo_library.source AND j.version=json_extract(vimeo_library.item,'$.version') AND j.status!='cancelled')";
   return {
     vimeoStartIndex(owner, account) {
-      const current = sql('SELECT status,account FROM vimeo_indexes WHERE owner=?').get(owner);
-      if (current?.account === account && current.status === 'loading') return;
       transaction(() => {
-        sql('DELETE FROM vimeo_library WHERE owner=?').run(owner);
-        sql('DELETE FROM vimeo_selections WHERE owner=?').run(owner);
+        const current = sql('SELECT status,account,batch FROM vimeo_indexes WHERE owner=?').get(owner);
+        if (current?.account === account && current.status === 'loading') return;
+        // Keep selections from the last complete index until the replacement is ready.
+        if (current?.status === 'ready' || current?.account !== account) {
+          const previous = current?.account === account ? current.batch : '';
+          sql('DELETE FROM vimeo_library WHERE owner=? AND batch!=?').run(owner, previous);
+          sql('DELETE FROM vimeo_selections WHERE owner=? AND batch!=?').run(owner, previous);
+        } else if (current) {
+          sql('DELETE FROM vimeo_library WHERE owner=? AND batch=?').run(owner, current.batch);
+        }
         sql(
           "INSERT OR REPLACE INTO vimeo_indexes(owner,account,batch,status,page) VALUES(?,?,?,'loading',1)"
         ).run(owner, account, randomUUID());
@@ -60,12 +67,13 @@ export function vimeoStore(db, transaction) {
         ).run(more ? 'loading' : 'ready', owner, batch, lease);
         if (!saved.changes) return;
         for (const item of items)
-          sql('INSERT OR IGNORE INTO vimeo_library(owner,batch,source,item) VALUES(?,?,?,?)').run(
-            owner,
-            batch,
-            item.id,
-            JSON.stringify({ ...item, draftId: 'f-' + randomUUID() })
-          );
+          sql(`INSERT OR IGNORE INTO vimeo_library(owner,batch,source,item,selected) VALUES(?,?,?,?,
+            EXISTS(SELECT 1 FROM vimeo_library WHERE owner=? AND batch!=? AND source=? AND selected=1 AND json_extract(item,'$.version')=?))`)
+            .run(owner, batch, item.id, JSON.stringify({ ...item, draftId: 'f-' + randomUUID() }), owner, batch, item.id, item.version);
+        if (!more) {
+          sql('DELETE FROM vimeo_library WHERE owner=? AND batch!=?').run(owner, batch);
+          sql('DELETE FROM vimeo_selections WHERE owner=? AND batch!=?').run(owner, batch);
+        }
       });
     },
     vimeoIndexError(owner, batch, lease, backoff) {
@@ -92,20 +100,18 @@ export function vimeoStore(db, transaction) {
     },
     vimeoList(owner, batch, account, page, folder = '') {
       const filter = "owner=? AND batch=? AND (?='' OR json_extract(item,'$.folderId')=?)";
-      const rows = sql(
-        "SELECT source,item,selected,EXISTS(SELECT 1 FROM vimeo_jobs j WHERE j.owner=vimeo_library.owner AND j.account=? AND j.source=vimeo_library.source AND j.status='ready' AND j.version!=json_extract(vimeo_library.item,'$.version')) AS changed,(" +
-          eligible +
-          ') AS eligible FROM vimeo_library WHERE ' +
-          filter +
-          ' ORDER BY rowid LIMIT 50 OFFSET ?'
-      )
+      const rows = sql(`SELECT l.item,l.selected, j.id AS jobId,j.status,j.error,
+        EXISTS(SELECT 1 FROM vimeo_jobs prior WHERE prior.owner=l.owner AND prior.account=? AND prior.source=l.source
+          AND prior.status='ready' AND prior.version!=json_extract(l.item,'$.version')) AS changed
+        FROM vimeo_library l LEFT JOIN vimeo_jobs j ON j.owner=l.owner AND j.account=? AND j.source=l.source AND j.version=json_extract(l.item,'$.version')
+        WHERE l.owner=? AND l.batch=? AND (?='' OR json_extract(l.item,'$.folderId')=?)
+        ORDER BY json_extract(l.item,'$.folder') COLLATE NOCASE, json_extract(l.item,'$.title') COLLATE NOCASE, l.source LIMIT 50 OFFSET ?`)
         .all(account, account, owner, batch, folder, folder, (page - 1) * 50)
-        .map((r) => ({
-          ...JSON.parse(r.item),
-          selected: r.selected,
-          eligible: r.eligible,
-          changed: r.changed
-        }));
+        .map(({item, selected, changed, jobId, status, error}) => {
+          const video = JSON.parse(item);
+          return { ...video, selected, changed, eligible: Number(!video.reason && (!status || status === 'cancelled')),
+            job: jobId ? { id: jobId, status, error } : null };
+        });
       const totals = sql('SELECT count(*) AS n FROM vimeo_library WHERE ' + filter).get(
         owner,
         batch,
@@ -113,18 +119,21 @@ export function vimeoStore(db, transaction) {
         folder
       );
       const summary = sql(
-        "SELECT count(*) AS count,coalesce(sum(json_extract(item,'$.size')),0) AS bytes,coalesce(sum(json_extract(item,'$.original')=0),0) AS copies FROM vimeo_library WHERE owner=? AND batch=? AND selected=1 AND " +
-          eligible
+        `SELECT count(*) AS eligibleCount, coalesce(sum(json_extract(item,'$.size')),0) AS eligibleBytes,
+          coalesce(sum(selected),0) AS count, coalesce(sum(selected * json_extract(item,'$.size')),0) AS bytes,
+          coalesce(sum(selected * (json_extract(item,'$.original')=0)),0) AS copies,
+          min(CASE WHEN selected=1 AND json_extract(item,'$.original')=0 THEN json_extract(item,'$.title') END) AS copyTitle
+          FROM vimeo_library WHERE owner=? AND batch=? AND ` + eligible
       ).get(owner, batch, account);
-      const folders = sql(
-        "SELECT DISTINCT json_extract(item,'$.folderId') AS id,json_extract(item,'$.folder') AS name FROM vimeo_library WHERE owner=? AND batch=? AND json_extract(item,'$.folderId')!=''"
-      ).all(owner, batch);
       const selectionVersion =
         sql('SELECT version FROM vimeo_selections WHERE owner=? AND batch=?').get(owner, batch)?.version || 0;
-      return { rows, total: totals.n, summary, folders, selectionVersion };
+      return { rows, total: totals.n, summary, selectionVersion };
     },
-    vimeoSelect(owner, batch, account, mode, visible, selected, folder) {
-      transaction(() => {
+    vimeoSelect(owner, batch, account, mode, visible, selected, folder, expectedVersion) {
+      return transaction(() => {
+        if (!sql("SELECT 1 FROM vimeo_indexes WHERE owner=? AND account=? AND batch=? AND status='ready'").get(owner, account, batch)) return null;
+        const version = sql('SELECT version FROM vimeo_selections WHERE owner=? AND batch=?').get(owner, batch)?.version || 0;
+        if (expectedVersion !== undefined && expectedVersion !== version) return null;
         sql(
           'INSERT INTO vimeo_selections VALUES(?,?,1) ON CONFLICT(owner,batch) DO UPDATE SET version=version+1'
         ).run(owner, batch);
@@ -146,6 +155,7 @@ export function vimeoStore(db, transaction) {
             account
           );
         }
+        return version + 1;
       });
     },
     vimeoQueueSelection(
@@ -199,6 +209,24 @@ export function vimeoStore(db, transaction) {
         .all(owner, (page - 1) * 100)
         .map((row) => ({ ...row, item: JSON.parse(row.item) }));
     },
+    vimeoActivity(owner, account) {
+      const pending = "owner=? AND account=? AND status IN ('queued','working','cancelling')";
+      const { remaining } = sql('SELECT count(*) AS remaining FROM vimeo_jobs WHERE ' + pending).get(owner, account);
+      const current = remaining ? sql(`SELECT status,done,json_extract(item,'$.size') AS size,json_extract(item,'$.title') AS title
+        FROM vimeo_jobs WHERE ${pending} ORDER BY (status='working') DESC,(done>0) DESC,rowid LIMIT 1`).get(owner, account) : null;
+      return { remaining, current };
+    },
+    vimeoJobStates(owner, account, ids) {
+      if (!ids.length) return [];
+      return sql(`SELECT id,status,error FROM vimeo_jobs WHERE owner=? AND account=? AND id IN (${ids.map(() => '?').join(',')})`)
+        .all(owner, account, ...ids);
+    },
+    vimeoEarlierJobs(owner, account, batch, page) {
+      return sql(`SELECT id,status,error,json_extract(item,'$.title') AS title FROM vimeo_jobs j WHERE owner=? AND account=?
+        AND status IN ('queued','working','cancelling','error') AND NOT EXISTS (SELECT 1 FROM vimeo_library l
+          WHERE l.owner=j.owner AND l.batch=? AND l.source=j.source AND json_extract(l.item,'$.version')=j.version)
+        ORDER BY j.rowid LIMIT 51 OFFSET ?`).all(owner, account, batch, (page - 1) * 50);
+    },
     vimeoPending() {
       return (
         Boolean(
@@ -231,10 +259,13 @@ export function vimeoStore(db, transaction) {
         }
       );
     },
-    vimeoSavePart(owner, id, lease, data) {
-      if (!owned(id, lease)) return false;
-      sql('INSERT OR REPLACE INTO film_uploads VALUES(?,?,?)').run(owner, id, JSON.stringify(data));
-      return true;
+    vimeoSavePart(owner, id, lease, data, done) {
+      return transaction(() => {
+        if (!owned(id, lease)) return false;
+        sql('INSERT OR REPLACE INTO film_uploads VALUES(?,?,?)').run(owner, id, JSON.stringify(data));
+        sql('UPDATE vimeo_jobs SET done=? WHERE id=? AND lease=?').run(done, id, lease);
+        return true;
+      });
     },
     vimeoFinishUpload(owner, id, lease, key) {
       if (!owned(id, lease)) return false;

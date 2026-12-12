@@ -52,6 +52,7 @@ export function accessPage({ signup, siteKey, message, error, mode, pilotNotice 
   return workspacePage(title, null, `<section class="sign-in-panel">
     <h1>${signup ? 'Sign up for Stream' : 'Sign in to Stream'}</h1>
     ${feedback}
+    ${signup && !pilotNotice ? '<p>Share a <a href="/faq#screening-links">private screening</a> or sell a film on your site. You’ll need <a href="/faq#storage">your own storage</a>. Connect Stripe when you’re ready to sell.</p>' : ''}
     <div class="field-stack" data-request-link>
       ${pilotNotice || mode === 'test' ? `<p class="hint">${escapeHtml(pilotNotice || 'This rehearsal uses test payments.')}</p>` : ''}
       ${siteKey ? `<form method="post" action="${path}/request">

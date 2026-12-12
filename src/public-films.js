@@ -173,6 +173,9 @@ export function createPublicFilms({ store, env = process.env, authority, platfor
 
   const programs = programCatalog({store,authority,checkoutConfigured,seller,privateSource,openMedia,originalFile,thumbnails});
   return Object.freeze({
+    recordProgramDownload(spec, member) {
+      store.recordProgramDownload(spec.owner, spec.id, spec.revision, member);
+    },
     audience(spec,member,kind,event,report,screening) {
       if (spec.type==='program') {
         const edition=store.programVersion(spec.id,spec.revision);

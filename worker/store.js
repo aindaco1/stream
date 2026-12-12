@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { openDurableStore } from './sql-store.js';
 import { callStore, pack } from '../src/store-wire.js';
 import { workspaceResponse } from './workspace.js';
+import { refreshDueReports } from '../src/cloudflare-reporting.js';
 
 export class StreamStore extends DurableObject {
   constructor(ctx, env) {
@@ -29,5 +30,9 @@ export class StreamStore extends DurableObject {
 
   workspace(request) {
     return workspaceResponse(request, this.env, this.ctx, this.store);
+  }
+
+  refreshStorageReports() {
+    return refreshDueReports(this.store, this.env);
   }
 }

@@ -6,11 +6,38 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { openSetupStore } from '../src/setup-store.js';
 import { createSetup } from '../src/setup.js';
+import { couponPanel } from '../src/coupons.js';
 import { makeServer } from '../src/server.js';
 import { checkR2Bucket, createFileSource } from '../src/source.js';
 
 const config = { accountId: 'c'.repeat(32), bucket: 'private-tests', jurisdiction: 'default',
   accessKeyId: 'example-id', secretAccessKey: 'example-secret-never-render', privateConfirmed: 'yes' };
+
+test('coupon editors show reserved uses, unavailable titles and inclusive UTC expiration', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 12, 23, 59) });
+  const coupon = {
+    id: 'code-1', version: 2, code: 'FESTIVAL', type: 'percent', value: 1500, kind: 'both',
+    titleId: 'film', ends: '2026-12-12', maxUses: 20, uses: 12
+  };
+  const render = overrides => couponPanel('token', {
+    titles: [{ id: 'film', title: 'Film & credits' }], coupons: [{ ...coupon, ...overrides }]
+  });
+  const active = render();
+  assert.match(active, /12 of 20 used or reserved/);
+  assert.match(active, /value="12" max="20"/);
+  assert.match(active, /selected>Film &amp; credits/);
+  assert.doesNotMatch(active, /Expired|Limit reached|Title unavailable/);
+  const capped = render({ maxUses: 10 });
+  assert.match(capped, /Limit reached/);
+  assert.match(capped, /12 of 10 used or reserved/);
+  assert.match(capped, /value="10" max="10"/);
+  const unlimited = render({ maxUses: null, titleId: 'missing' });
+  assert.match(unlimited, /Title unavailable/);
+  assert.match(unlimited, /12 used or reserved/);
+  assert.doesNotMatch(unlimited, /<progress/);
+  t.mock.timers.tick(60000);
+  assert.match(render(), /Expired/);
+});
 
 test('a signed bucket HEAD uses the selected jurisdiction without enumerating films', async () => {
   for (const jurisdiction of ['eu', 'us', 'fedramp', 'default']) {
@@ -139,7 +166,7 @@ test('guided setup carries an authenticated filmmaker from empty storage to priv
   const original = setup.store.film('Ada', id);
   assert.ok(original.rights.acceptedAt);
   assert.deepEqual(original.prices, { rent: 99, buy: null });
-  assert.match(await (await get('/setup/dashboard')).text(), /Edit prices and playback for The Screening/);
+  assert.match(await (await get('/setup/dashboard?tab=price&film=' + id)).text(), /Edit prices and playback for The Screening/);
   const pricing = { filmId: id, rentPrice: '', buyPrice: '2.99' };
   assert.equal((await submit('film/prices', { ...pricing, buyPrice: '0.49' })).status, 422);
   assert.equal((await submit('film/prices', { ...pricing, buyPrice: '2.999' })).status, 422);
@@ -178,12 +205,16 @@ test('guided setup carries an authenticated filmmaker from empty storage to priv
   assert.equal((await upload({},'captions.vtt')).status,422);
   assert.equal((await upload({},'broken.srt','bad cue')).status,422);
   assert.equal((await upload({revision:'older'})).status,409);
-  assert.equal((await upload()).status,303);
+  const added = await upload();
+  assert.equal(added.status,303);
+  assert.equal(added.headers.get('location'), '/setup/dashboard?film=' + id + '&tab=details#subtitles-' + id);
   assert.equal((await upload({label:'English SDH',kind:'captions'})).status,303);
   const list = () => setup.store.subtitleList('Ada',id,original.revision);
   const [dialogue,sdh] = list();
   assert.equal(sdh.kind,'captions');
-  assert.match(await (await get(subtitles)).text(),/English SDH/);
+  const inlineSubtitles = await (await get(subtitles)).text();
+  assert.match(inlineSubtitles, /<h3 [^>]*data-field-help="[^"]*512 KiB[^"]*">SRT subtitles<\/h3>/);
+  assert.match(inlineSubtitles, /English SDH/);
   assert.match(await (await get(preview)).text(),/kind="captions"/);
   const clipped = await (await get(preview+'/'+sdh.id+'.vtt')).text();
   assert.match(clipped,/Hello/);
@@ -193,6 +224,47 @@ test('guided setup carries an authenticated filmmaker from empty storage to priv
   assert.equal((await get(preview+'/'+dialogue.id+'.vtt')).status,404);
   assert.equal((await upload({action:'remove',track:sdh.id})).status,303);
   assert.equal(list().length,1);
+  const before = list()[0];
+  const edited = { ...before, label:'Español', language:'es' };
+  async function saveTracks(originalIds, rows) {
+    const data = new FormData();
+    for (const [key, value] of Object.entries({action:'save-list', csrf, revision:original.revision, originalTracks:JSON.stringify(originalIds)})) data.set(key, value);
+    for (const row of rows) {
+      data.append('track', row.id || '');
+      for (const name of ['label', 'language', 'kind']) data.append(name, row[name]);
+      data.append('file', new Blob([row.content || '']), row.content ? 'new.srt' : '');
+    }
+    return fetch(origin + subtitles, {method:'POST', headers:{Origin:origin, Cookie:cookie, Accept:'application/json'}, body:data});
+  }
+  const fresh = {label:'French', language:'fr', kind:'captions', content:cues};
+  const oldText = setup.store.subtitleFile('Ada',id,original.revision,before.id);
+  assert.equal((await saveTracks([before.id], [edited, {...fresh, content:'bad cues'}])).status, 422);
+  assert.deepEqual(list(), [before]);
+  const changed = await saveTracks([before.id], [edited, fresh]);
+  assert.equal(changed.status, 200);
+  const {tracks} = await changed.json();
+  assert.equal(tracks.length, 2);
+  assert.equal(setup.store.subtitleFile('Ada',id,original.revision,tracks[0].id), oldText);
+  assert.equal((await saveTracks([before.id], [])).status, 409);
+  assert.equal(list().length, 2);
+  const ids = tracks.map(track => track.id);
+  const reversed = [...ids].reverse();
+  assert.equal((await saveTracks(ids, [...tracks].reverse())).status, 200);
+  assert.deepEqual(list().map(track => track.id), reversed);
+  assert.deepEqual(setup.store.dashboardFilms('Ada', [], { includeSubtitles: true }).find(f => f.id === id)
+    .subtitleTracks.map(track => track.id), reversed);
+  assert.deepEqual(setup.store.programSubtitleTracks('Ada', [{ filmId: id }]).get(id).map(track => track.id), reversed);
+  const orderedPreview = await (await get(preview)).text();
+  assert.ok(orderedPreview.includes(reversed[0]) && orderedPreview.indexOf(reversed[0]) < orderedPreview.indexOf(reversed[1]));
+  assert.equal(setup.store.subtitleFile('Ada',id,original.revision,tracks[0].id), oldText);
+  assert.equal((await saveTracks(ids, [])).status, 409, 'reject a stale order even when IDs are unchanged');
+  const removed = await saveTracks(reversed, [tracks[1]]);
+  assert.equal(removed.status, 200);
+  assert.equal(list().length, 1);
+  assert.equal(list()[0].id, tracks[1].id);
+  const replaced = await saveTracks([tracks[1].id], [{ ...tracks[1], content:cues.replace('Hello', 'Bonjour') }]);
+  assert.equal(replaced.status, 200);
+  assert.match(setup.store.subtitleFile('Ada', id, original.revision, list()[0].id), /Bonjour/);
   assert.equal((await form('/setup/film/prices', { ...pricing, csrf: other.csrf }, other.cookie)).status, 404);
   assert.equal((await fetch(origin + preview, { headers: { Cookie: other.cookie } })).status, 404);
   assert.equal((await fetch(origin + preview + '/clip.mp4')).status, 401);
@@ -218,7 +290,7 @@ test('guided setup carries an authenticated filmmaker from empty storage to priv
   assert.match(await (await get('/setup/dashboard/new')).text(), /name="buyPrice"[^>]*value="4\.99"/);
   assert.equal((await submit('film', updated)).status, 303);
   assert.deepEqual(setup.store.film('Ada', id).prices, { rent: 149, buy: 499 });
-  assert.match(await (await get('/setup/dashboard')).text(), /Edit prices and playback for The Screening/);
+  assert.match(await (await get('/setup/dashboard?tab=price&film=' + pricing.filmId)).text(), /Edit prices and playback for The Screening/);
   assert.equal((await submit('sign-out', {})).status, 303);
   assert.equal((await get(preview)).status, 401);
 });

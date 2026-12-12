@@ -1,5 +1,11 @@
 # Private screeners, audience analytics and Vimeo import
 
+## Implementation status for 0.2.0
+
+The release candidate implements screening links for films and saved program lineups, aggregate audience reports, program rankings and full-download counts, selective or whole-library Vimeo transfers, and optional R2 reporting. Private playback is separate from paid rentals. Screenings count at admission and can resume for up to 24 hours within the access window. Private reports require at least ten verified recipients per cut or title on a completed UTC day.
+
+The sections below preserve the original research, estimates and alternatives. Individual watch histories, location reports and Known accounts are outside this release. See [current behavior](../README.md#guided-filmmaker-setup), [operator activation](origin-cloudflare.md#vimeo-import) and [release checks](release-evidence/v0.2.0.md).
+
 Product and implementation proposal · December 11, 2026 · Stream baseline `590cdbe`
 
 **Build a private screening link first.** A filmmaker with an unpublished cut should be able to invite a festival programmer, allow two screenings through Friday, and withdraw the invitation. The programmer should be able to watch without a Stream account or checkout. Once several programmers have watched the same cut, the filmmaker should be able to see where the group lost interest. Vimeo import should bring an existing cut into this same workflow as a private draft.

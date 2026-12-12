@@ -1,17 +1,21 @@
-import { billingPanel } from './storage-billing.js';
+import { filmNavigation, titleActions } from './film-workspace.js';
+import { billingPanel, storageSize } from './storage-billing.js';
 import { couponPanel } from './coupons.js';
 import { lastClosedMonth, reportingMonth } from './nm-tax-report.js';
 import { bucketSelection, hasVideoExtension } from './bucket-videos.js';
 import { sumFilmStats } from './analytics.js';
+import { overviewHeadline, revenueHistory } from './dashboard-overview.js';
 import { savedPreviewSeconds } from './prices.js';
-import { formatDuration, hidden, priceFields, programOfferSummary } from './offer-fields.js';
+import { formatDuration, hidden, priceFields, programOfferSummary, rowActions } from './offer-fields.js';
 import { payoutCountryOptions } from './payout-countries.js';
 import { workspacePage } from './workspace-page.js';
 export { workspacePage };
-import { thumbnailEditor } from './thumbnail-view.js';
+import { posterWorkspace, thumbnailEditor } from './thumbnail-view.js';
+import { renderProgramEditor } from './program-editor.js';
+import { subtitleEditor } from './subtitle-editor.js';
 import { renderR2Card, renderR2TokenForm, renderStripeCard } from '@dustwave/admin-shell/provider-setup';
 
-import { creditEntries, embedLayout, escapeHtml, iframeCode, infoFields, posterChoice, posterStyles, selectedFields } from './film-embed.js';
+import { creditEntries, embedLayout, escapeHtml, iframeCode, infoFields, lineupSummary, posterChoice, posterOptions, selectedFields } from './film-embed.js';
 
 export function renderStripeCountryForm(csrf, mode) {
   const options = payoutCountryOptions.map(({ code, label }) => `<option value="${code}">${escapeHtml(label)}</option>`).join('');
@@ -36,7 +40,7 @@ function stripeCard(stripe, csrf) {
     restricted: 'Payments unavailable'
   };
   let description = 'Connect Stripe to publish and get paid.';
-  if (!stripe.configured) description = 'Stripe setup for this Stream workspace is still in progress.';
+  if (!stripe.configured) description = 'You can connect an account once Stripe setup is complete for this workspace.';
   else if (ready) {
     description = stripe.businessName && stripe.businessName !== stripe.accountId ? stripe.businessName : '';
     if (!description && stripe.accountId) description = `Account ending in ${stripe.accountId.slice(-4)}`;
@@ -44,18 +48,20 @@ function stripeCard(stripe, csrf) {
   else if (stripe.status === 'pending') description = 'Stripe is reviewing your account information.';
   else if (stripe.status === 'unavailable') description = 'Check the connection again. If Stripe asks, reconnect the same account.';
   else if (stripe.reason) description = stripe.reason;
+  else if (stripe.status === 'action_required') description = 'Continue setup to provide the details Stripe needs.';
 
   return renderStripeCard({
     title: stripe.mode === 'test' ? 'Stripe · Test payments' : 'Stripe', showGuide: false,
-    status: stripe.configured ? (statuses[stripe.status] || 'Not connected') : 'Payments setup unavailable',
+    status: stripe.configured ? (statuses[stripe.status] || 'Not connected') : 'Setup unavailable',
     // The shared renderer uses this flag to hide onboarding controls. Status
     // text and payment authorization retain their independent provider values.
-    description: [description, stripe.availability].filter(Boolean).join(' '), csrfToken: csrf, ready: ready || stripe.status === 'pending' || stripe.unsupportedCountry, existingOAuth: stripe.existingAvailable === true,
+    description, csrfToken: csrf, ready: ready || stripe.status === 'pending' || stripe.unsupportedCountry, existingOAuth: stripe.existingAvailable === true,
     resume: stripe.hasAccount === true || stripe.creating === true,
     action: stripe.configured ? '/setup/stripe/start' : undefined,
     checkAction: stripe.configured && stripe.hasAccount ? '/setup/stripe/check' : undefined,
     resetHref: stripe.canReset ? '/setup/stripe/reset' : undefined
-  });
+  }) + '<a href="/setup/faq#payments">Stripe setup, fees and payouts FAQ</a>' +
+    (stripe.availability ? `<p class="payment-availability hint">${escapeHtml(stripe.availability)}</p>` : '');
 }
 
 export function renderStripeReset(csrf, mode, state, confirmation) {
@@ -70,34 +76,62 @@ export function renderStripeReset(csrf, mode, state, confirmation) {
 
 const uploadOptions = { storageAccess: 'uploads', uploadConsent: 'I authorize Stream to encrypt and store this bucket key for video and thumbnail uploads.' };
 
+// The shared R2 forms use disclosures. Present each alternative as a labeled
+// section in Stream while preserving the provider's fields and actions.
+function providerSections(html) {
+  return html.replaceAll(/<details(\s[^>]*)?>/g, '<section$1>').replaceAll('</details>', '</section>')
+    .replaceAll('<summary>', '<h3>').replaceAll('</summary>', '</h3>');
+}
+
 export function renderBucketAccess(csrf, location, error, action, replacing) {
   const back = action === '/setup/r2/access' ? '<a href="/setup/settings?bucket=change#storage">Choose another bucket</a>' : '<a href="/setup/settings#storage">Back to Storage</a>';
   return (error ? `<p class="feedback error" role="alert">${escapeHtml(error)}</p>` : '') +
-    renderR2TokenForm({ ...location, ...uploadOptions, csrfToken: csrf, action, buttonLabel: replacing ? 'Save replacement key' : undefined }) +
+    providerSections(renderR2TokenForm({ ...location, ...uploadOptions, csrfToken: csrf, action, buttonLabel: replacing ? 'Save replacement key' : undefined })) +
+    (action === '/setup/r2/access' ? '<p class="hint">Next, you can connect automatic reporting. Keep this key limited to your film bucket. Stream requests reporting access separately.</p>' : '') +
     `<p>${back}</p>`;
 }
 
 function storageCard(r2, draft, csrf, chooseBucket) {
   const connected = r2.status === 'ready';
-  const choosing = !connected || chooseBucket;
-  const card = renderR2Card({
+  const faq = '<a href="/setup/faq#storage">Storage setup and pricing FAQ</a>';
+  const description = connected ? `${r2.bucket}${r2.uploads ? '' : ' (read-only)'}` : 'Connect a private bucket for your films and thumbnails.';
+  if (connected && !chooseBucket) {
+    const report = r2.billing;
+    const bucketClass = report?.storageClass === 'InfrequentAccess' ? 'Infrequent Access' : report?.storageClass;
+    return `<section class="provider-card provider-card--r2 storage-connection" aria-label="Cloudflare R2">
+      <div class="section-head">
+        <div class="settings-title"><h2>Cloudflare R2</h2><p class="provider-status" role="status">Connected</p></div>
+        ${faq}
+      </div>
+      <div class="section-head">
+        <p class="provider-description"><strong>${escapeHtml(description)}</strong>${report ?
+          ` · ${escapeHtml(bucketClass ? bucketClass + ' bucket' : 'Bucket class unverified')} · ${Number.isFinite(report.bucketBytes) ? storageSize(report.bucketBytes) : 'Size unavailable'}` : ''}</p>
+        <div class="film-actions">
+          <a href="/setup/r2/uploads">${r2.uploads ? 'Replace R2 key' : 'Enable film and thumbnail uploads'}</a>
+          <a href="/setup/settings?bucket=change#storage">Use a different bucket</a>
+        </div>
+      </div>
+    </section>` + billingPanel(r2, report, csrf);
+  }
+  const card = providerSections(renderR2Card({
     ...uploadOptions, title: 'Cloudflare R2', showGuide: false,
     status: connected ? 'Connected' : 'Not connected',
-    description: connected ? `${r2.bucket}${r2.uploads ? '' : ' (read-only)'}` : 'Connect a private bucket for your films and thumbnails.',
-    action: choosing ? '/setup/r2' : undefined, guideAction: choosing ? '/setup/r2/location' : undefined,
+    description, action: '/setup/r2', guideAction: '/setup/r2/location',
     csrfToken: csrf, values: draft
-  });
-  if (!connected) return billingPanel(null,null,csrf) + card;
-  const actions = choosing ? '<a href="/setup/settings#storage">Cancel bucket change</a>' :
-    (r2.uploads ? '<a href="/setup/r2/uploads">Replace R2 key</a>' : '<a href="/setup/r2/uploads">Enable film and thumbnail uploads</a>') +
-    '<a href="/setup/settings?bucket=change#storage">Use a different bucket</a>';
-  return card + `<div class="film-actions">${actions}</div>` + billingPanel(r2,r2.billing,csrf);
+  }));
+  if (!connected) return billingPanel(r2, null, csrf) + card + faq;
+  return card + '<a href="/setup/settings#storage">Cancel bucket change</a>' + faq;
 }
 
-function priceEditor(film, csrf) {
-  return `<form class="price-editor" aria-label="Edit prices and playback for ${escapeHtml(film.title)}" method="post" action="/setup/dashboard/settings">${hidden('csrf', csrf)}${hidden('filmId', film.id)}
-      ${priceFields(film)}<button type="submit">Save settings</button>
-    </form>`;
+function priceEditor(item, csrf) {
+  const program = Boolean(item.members);
+  const action = program ? '/setup/program/' + escapeHtml(item.id) : '/setup/dashboard/settings';
+  return `<form class="price-editor" aria-label="Edit prices and playback for ${escapeHtml(item.title)}" method="post" action="${action}">
+    ${hidden('csrf', csrf)}${program ? hidden('version', item.version) : hidden('filmId', item.id)}
+    ${priceFields(item, program)}
+    ${program && item.published ? '<p class="hint">Publish changes in Details to update your live prices.</p>' : ''}
+    <button type="submit"${program ? ' name="action" value="save-prices"' : ''}>Save prices</button>
+  </form>`;
 }
 
 export function filmSection({ r2, rights, draft, csrf }) {
@@ -106,28 +140,27 @@ export function filmSection({ r2, rights, draft, csrf }) {
   if (r2.status !== 'ready') {
     return '<p>Connect your <a href="/setup/settings#storage">storage bucket</a> to add your first film.</p>';
   }
+  const identity = draft.programTarget ? '' : `<label>Film title<input id="film-title" name="title" type="text" maxlength="160"${rights.accepted ? ' required' : ''} value="${escapeHtml(draft.title)}"></label>`;
+  const withPoster = content => draft.programTarget ? content : posterWorkspace(draft, content);
   if (!rights.accepted) {
-    return `<p>Confirm your distribution rights before uploading or selecting this film.</p>
-      <form method="post" action="/setup/rights">${fields}
+    return withPoster(`<p>Confirm your distribution rights before uploading or selecting this film.</p>
+      <form id="info-${escapeHtml(draft.id)}" data-poster-form method="post" action="/setup/rights">${fields}${identity}
         <label class="rights-choice"><input name="rightsAccepted" type="checkbox" value="yes" required>
           <span>${escapeHtml(rights.statement)}</span></label>
         <button type="submit">Confirm rights and continue</button>
-      </form>`;
+      </form>`);
   }
-  return `
-    <details class="film-guide"><summary>Supported video settings</summary>
-      <p>Choose an MP4, MOV or MKV up to 10 GB and four hours long. Supported video formats are H.264, H.265 (HEVC), AV1 and VP9. You can include embedded subtitles or upload SRT tracks after saving the film. <a href="/setup/faq#tv">Recommended export settings for TV viewing</a></p>
-    </details>
-    <form method="post" action="/setup/film" data-film-form>${fields}
-      <label>${draft.programTarget ? 'Video title' : 'Film title'}<input id="film-title" name="title" type="text" maxlength="160" required value="${escapeHtml(draft.title)}"></label>
+  return withPoster(`
+    <form method="post" action="/setup/film" id="info-${escapeHtml(draft.id)}" data-poster-form data-film-form>${fields}
+      ${draft.programTarget ? `<label>Video title<input id="film-title" name="title" type="text" maxlength="160" required value="${escapeHtml(draft.title)}"></label>` : identity}
+      <p class="hint">Choose an MP4, MOV or MKV up to 10 GB and four hours long. Use H.264, H.265 (HEVC), AV1 or VP9. Include embedded subtitles or add SRT tracks after saving. <a href="/setup/faq#tv">TV export settings</a></p>
       ${r2.uploads ? `<div class="video-upload">
         <label>Video file<input type="file" accept=".mp4,.mov,.mkv,video/mp4,video/quicktime,video/x-matroska" data-video></label>
-        <p class="hint">MP4, MOV or MKV, up to 10 GB.</p>
         <p data-upload-status role="status" aria-live="polite"></p><progress data-upload-progress value="0" max="1" hidden></progress>
         <button class="secondary" type="button" data-cancel-upload hidden>Discard unfinished upload</button></div>` :
         '<p><a href="/setup/r2/uploads">Enable uploads in Storage settings</a> to choose a video from this device.</p>'}
       ${hidden('activeBucket', bucketSelection(r2))}
-      <details class="film-guide file-picker" data-bucket-picker${!r2.uploads || draft.objectKey ? ' open' : ''}><summary>Use an existing file</summary>
+      <section class="film-guide file-picker" data-bucket-picker><h3>Use an existing file</h3>
         <label>Video in your bucket<select id="object-key" name="objectKey">
           <option value="">Choose a video</option>${draft.objectKey ? `<option selected${otherFile ? ' data-other="true"' : ''} value="${escapeHtml(draft.objectKey)}">${escapeHtml(draft.objectKey)}</option>` : ''}</select></label>
         <label class="rights-choice"><input type="checkbox" data-all-files${otherFile ? ' checked' : ''}>Show all files</label>
@@ -135,11 +168,11 @@ export function filmSection({ r2, rights, draft, csrf }) {
         <div class="film-actions"><button type="button" class="secondary" data-more-files hidden>Load more files</button>
           <button type="button" class="secondary" data-preview-file${draft.objectKey ? '' : ' hidden'}>Preview selected video</button></div>
         <video data-file-preview controls playsinline preload="none" aria-label="Selected file preview" hidden></video>
-      </details>
-      ${draft.programTarget ? '' : priceFields(draft)}
+      </section>
+      ${draft.programTarget ? '' : priceFields({ ...draft, prices: draft.prices ?? { rent: null, buy: null } })}
       <div class="film-actions"><button type="submit">${draft.programTarget ? 'Add video to program' : 'Check film and create preview'}</button>
         <button class="secondary" type="submit" name="intent" value="save" formnovalidate>Save draft</button></div>
-    </form>`;
+    </form>`);
 }
 
 function sectionTabs(label, initial, sections) {
@@ -156,10 +189,8 @@ export function renderSettingsPage({ couponSettings, filmmaker = {}, csrf, strip
       ${error ? `<div class="feedback error" role="alert">${escapeHtml(error)}</div>` : ''}
       ${notice ? `<div class="feedback" role="status">${escapeHtml(notice)}</div>` : ''}
       ${sectionTabs('Settings sections', initial, [
-        { id: 'storage', name: 'Storage', content: storageCard(r2, draft, csrf, chooseBucket) +
-          '<a href="/setup/faq#storage">Storage setup and pricing FAQ</a>' },
-        { id: 'payments', name: 'Payments', content: stripeCard(stripe, csrf) +
-          '<a href="/setup/faq#payments">Stripe setup, fees and payouts FAQ</a>' },
+        { id: 'storage', name: 'Storage', content: storageCard(r2, draft, csrf, chooseBucket) },
+        { id: 'payments', name: 'Payments', content: stripeCard(stripe, csrf) },
         { id:'coupons', name:'Coupons', href:'/setup/settings?section=coupons#coupons', content: couponSettings ? couponPanel(csrf,couponSettings)
           : '<a data-load-section href="/setup/settings?section=coupons#coupons">Manage coupons</a>' }
       ])}`);
@@ -174,7 +205,17 @@ const platformDetails = { ...detailLabels, platformTips: 'Platform tips after ta
 const platformLabels = {...primaryLabels, ...platformDetails};
 const moneyFields = new Set(['revenue', 'netRevenue', 'processingFees', 'filmTaxFees', 'tipTaxFees', 'platformTips', 'taxCollected']);
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const count = new Intl.NumberFormat('en-US');
 function displayStat(stats, key) {
+  if (key === 'netPerOrder') {
+    const orders = stats.rentals + stats.purchases;
+    return orders ? usd.format(stats.netRevenue / orders / 100) : '—';
+  }
+  if (key === 'watchSeconds') {
+    if (!stats.timedPlays) return '—';
+    const seconds = stats.watchSeconds;
+    return formatDuration(seconds >= 3600 ? Math.round(seconds / 60) * 60 : seconds) || '0 sec';
+  }
   if (key === 'averageWatch') {
     if (!stats.timedPlays) return '—';
     return formatDuration(Math.round(stats.watchSeconds / stats.timedPlays)) || '0 sec';
@@ -182,17 +223,20 @@ function displayStat(stats, key) {
   if ((key === 'filmTaxFees' || key === 'tipTaxFees') && stats.pendingTaxFees) {
     return stats[key] ? usd.format(stats[key] / 100) + ' + pending' : 'Pending';
   }
-  return moneyFields.has(key) ? usd.format(stats[key] / 100) : String(stats[key]);
+  return moneyFields.has(key) ? usd.format(stats[key] / 100) : count.format(stats[key]);
 }
-function statsList(stats, details = detailLabels, id = 'overview') {
+function statsList(stats, id = 'overview', { history, platform = false } = {}) {
+  const details = platform ? platformDetails : detailLabels;
   const reported = stats.rentals + stats.purchases - stats.estimatedOrders;
   const payments = n => n + (n === 1 ? ' payment' : ' payments');
   const explanations = {
     previews: 'How many times a free preview started. Someone can watch more than once.',
     plays: 'How many times a rented or purchased video started playing. Watching another title in a program can count as another play.',
     averageWatch: 'How long viewers watched, on average, each time they played a paid title. Pauses, buffering and skipped footage add no time. A dash means no plays have been timed yet.',
-    rentals: 'Completed rental payments. Renting a program counts once.',
-    purchases: 'Completed download purchases. Buying a program counts once.',
+    watchSeconds: 'Total time spent watching paid titles across all timed plays. Free previews, private screenings and older untimed plays are excluded.',
+    rentals: 'Completed rentals, including complimentary orders. Renting a program counts once.',
+    purchases: 'Completed purchases, including complimentary orders. Buying a program counts once.',
+    netPerOrder: 'Net revenue divided by all completed rentals and purchases, including complimentary orders. This can change as fees are confirmed.',
     revenue: 'The film and program prices viewers paid, before fees and payment adjustments. Tips and sales tax are counted separately.',
     netRevenue: 'What filmmakers keep after card fees, their share of confirmed Stripe Tax fees, and any adjustments Stripe has recorded against the sale.' +
       (stats.estimatedOrders ? ' Card fees are still estimated for ' + payments(stats.estimatedOrders) + '.' : '') +
@@ -215,8 +259,13 @@ function statsList(stats, details = detailLabels, id = 'overview') {
     ? `<p class="hint net-calculation">${displayStat(stats, 'revenue')} revenue − ${displayStat(stats, 'processingFees')} Stripe fees` +
       `${taxFee} − ${usd.format(stats.paymentAdjustments / 100)} Stripe adjustment = <strong>${displayStat(stats, 'netRevenue')} net revenue</strong></p>`
     : '';
-  return `<div class="analytics-summary" data-report="${escapeHtml(id)}"${stats.estimatedOrders || stats.pendingTaxFees ? ' data-pending-fees' : ''}>${list(primaryLabels)}
-    <details class="analytics-breakdown"${id === 'overview' ? ' open' : ''}><summary>Viewing and sales breakdown</summary>${list(details)}${adjustmentNote}</details></div>`;
+  const breakdown = '<h3>Viewing and sales breakdown</h3>';
+  return `<div class="analytics-summary" data-report="${escapeHtml(id)}"${stats.estimatedOrders || stats.pendingTaxFees ? ' data-pending-fees' : ''}>
+    ${platform ? list(primaryLabels) : overviewHeadline(stats, list)}
+    <section class="analytics-breakdown">${history ?
+      `<div class="section-head">${breakdown}<a href="/setup/settings#payments">Payment settings</a></div>` : platform ? breakdown : ''}
+      ${list(details)}${adjustmentNote}</section>
+    ${history ? `<div data-overview-part="history">${history}</div>` : ''}</div>`;
 }
 
 function analyticsGuide(admin = false) {
@@ -265,7 +314,7 @@ export function renderPlatformDashboard(csrf, report, metricsOnly = false, mode 
     const cells = Object.keys(platformLabels).map(key => `<td${detailColumn(key)}>${displayStat(row, key)}</td>`).join('');
     return `<tr data-report-row="${escapeHtml(platform ? row.name : row.id)}"><th scope="row">${name}</th>${platform ? `<td>${row.films}</td>` : ''}${cells}</tr>`;
   }).join('');
-  const overview = statsList(total, platformDetails);
+  const overview = statsList(total, 'overview', { platform: true });
   const showTax = mode === 'live' && platform;
   const alert = showTax ? `<div data-transfer-alert aria-live="polite">${report.overdueFees ? `<p class="feedback error"><a href="/setup/admin/tax-fees?overdue=1">
     ${report.overdueFees} filmmaker transfer${report.overdueFees === 1 ? ' has' : 's have'} waited over four days for fee confirmation. Review overdue fees</a></p>` : ''}</div>` : '';
@@ -302,11 +351,7 @@ function creditEditor(film, limit) {
     return `<div class="credit-row">
       <label>Role <small>(optional)</small><input name="creditRole" maxlength="${limit}" aria-describedby="${helpId}" value="${escapeHtml(role)}" placeholder="Music by"></label>
       <label>Name or credit<input name="creditName" maxlength="${limit}" aria-describedby="${helpId}" value="${escapeHtml(name)}" placeholder="Name or names"></label>
-      <div class="credit-actions" hidden>
-        <button type="button" class="secondary" data-credit-action="up" aria-label="Move credit up" title="Move credit up">↑</button>
-        <button type="button" class="secondary" data-credit-action="down" aria-label="Move credit down" title="Move credit down">↓</button>
-        <button type="button" class="secondary" data-credit-action="remove">Remove</button>
-      </div></div>`;
+      ${rowActions('credit')}</div>`;
   }
   return `<fieldset class="credit-editor" data-limit="${limit}"><legend data-help-id="${helpId}" data-field-help="Enter any role and the name, group or wording to credit. A role is optional. Credits appear in the order you choose and wrap to fit each poster. Up to ${limit} characters total.">Credits</legend>
     <div class="credit-rows">${entries.map(row).join('')}${row({role:'',name:''})}</div>
@@ -315,26 +360,31 @@ function creditEditor(film, limit) {
 }
 
 function filmInfoEditor(film, csrf, selection, style, saved) {
-  const fields = infoFields.map(({ name, label, limit }) => name === 'credits' ? creditEditor(film, limit) :
-    `<div><label for="${escapeHtml(film.id)}-${name}">${label}</label>
+  const template = posterChoice(film.info?.posterTemplate);
+  const field = name => {
+    const {label, limit} = infoFields.find(entry => entry.name === name);
+    if (name === 'credits') return creditEditor(film, limit);
+    return `<div><label for="${escapeHtml(film.id)}-${name}">${label}</label>
       ${name === 'byline'
         ? `<input id="${escapeHtml(film.id)}-byline" name="byline" maxlength="${limit}" placeholder="Director’s name or names" value="${escapeHtml(film.info?.byline)}">`
-        : `<textarea id="${escapeHtml(film.id)}-${name}" name="${name}" rows="2" maxlength="${limit}">${escapeHtml(film.info?.[name])}</textarea>`}</div>`).join('');
-  return `<form id="info-${escapeHtml(film.id)}" class="film-info-editor" method="post" action="/setup/dashboard/info">
-    ${hidden('csrf', csrf)}${hidden('filmId', film.id)}${hidden('show', selection)}${hidden('poster', style)}
-    <h3>Film details</h3><p class="hint">Each embed can show any of these fields. Saved edits appear wherever that field is included.</p>
-    <div class="info-fields">${fields}</div><div class="film-actions"><button type="submit">Save film details</button>
-    ${saved ? '<span role="status">Film details saved.</span>' : ''}</div></form>`;
+        : `<textarea id="${escapeHtml(film.id)}-${name}" name="${name}" rows="2" maxlength="${limit}">${escapeHtml(film.info?.[name])}</textarea>`}</div>`;
+  };
+  return `<form id="info-${escapeHtml(film.id)}" class="film-info-editor" data-poster-form method="post" action="/setup/dashboard/info">
+    ${hidden('csrf', csrf)}${hidden('filmId', film.id)}${film.published ? hidden('show', selection) + hidden('poster', style === template ? '' : style) : ''}
+    <div class="info-fields">
+      <div><label for="${escapeHtml(film.id)}-title">Film title</label>
+        <input id="${escapeHtml(film.id)}-title" name="title" type="text" maxlength="160" required pattern=".*\\S.*" value="${escapeHtml(film.title)}"></div>
+      ${['byline', 'synopsis', 'message', 'credits'].map(field).join('')}
+    </div><div class="film-actions"><button type="submit">Save film details</button>
+    <span role="status" data-details-status>${saved ? 'Film details saved.' : ''}</span></div></form>`;
 }
 
 function embedBuilder(film, url, previewUrl, selection, style, program = false) {
   const fields = selectedFields(selection);
   const populated = infoFields.filter(({ name }) => program || film.info?.[name]).map(field => field.name);
-  const lineupSize = film.publishedOffer?.lineupSize ?? film.members?.length ?? 0;
+  const lineupSize = film.publishedOffer?.lineup?.length ?? film.members?.length ?? 0;
   const layoutFor = source => embedLayout(source, fields, populated, program, style, lineupSize);
   const layout = layoutFor(url);
-  const designs = [...posterStyles].map(([value, name]) =>
-    `<option value="${value}"${value === style ? ' selected' : ''}>${name}</option>`).join('');
   const code = iframeCode(layout, film.title);
   const options = infoFields.map(field =>
     `<label><input type="checkbox" name="include" value="${field.name}"${fields.includes(field) ? ' checked' : ''}> ${program && field.name === 'byline' ? 'Bylines' : field.label}</label>`).join('');
@@ -346,13 +396,13 @@ function embedBuilder(film, url, previewUrl, selection, style, program = false) 
       pricingNote = `<aside class="offer-difference" aria-label="Unpublished pricing">
         <p><strong>Published</strong> ${escapeHtml(published)}</p>
         <p><strong>Saved draft</strong> ${escapeHtml(draft)}</p>
-        <p><a href="/setup/preview/${escapeHtml(film.id)}">Preview saved draft</a> · <a href="/setup/program/${escapeHtml(film.id)}">Review and publish</a></p></aside>`;
+        <p><a href="/setup/preview/${escapeHtml(film.id)}">Preview saved draft</a></p></aside>`;
     }
   }
   return `<section class="film-sharing"${program ? ' data-program' : ''} id="embed-${escapeHtml(film.id)}" data-player="${escapeHtml(url)}" data-preview="${escapeHtml(previewUrl)}" data-populated="${populated.join(',')}" data-lineup-size="${lineupSize}">
     <div class="embed-controls"><h3>Embed this ${program ? 'program' : 'film'}</h3>
       <form method="get" action="/setup/dashboard#embed-${escapeHtml(film.id)}">${hidden('film', film.id)}
-        <label>Poster style<select name="poster">${designs}</select></label>
+        <label>Poster style<select name="poster">${posterOptions(style)}</select></label>
         <fieldset class="embed-options"><legend>Include in this embed</legend><div class="embed-checks">${options}</div><p class="hint">Only fields with saved text will appear.</p></fieldset>
         <noscript><button>Update preview and code</button></noscript></form>
       <div><label for="code-${escapeHtml(film.id)}">Embed code</label>
@@ -364,46 +414,61 @@ function embedBuilder(film, url, previewUrl, selection, style, program = false) 
     </section>`;
 }
 
-export function renderDashboard({ csrf, owner, error, films, programs = [], origin, previewOrigin = origin, draft, completedDraft = films.some(film => film.id === draft.id), selectionFilm, selection = '', poster, infoSaved = false, metricsOnly = false }) {
+export function renderDashboard({ csrf, owner, error, films, programs = [], recentRevenue, programExtras = [], extraTracks = new Map(), programNotice, origin, previewOrigin = origin, draft, completedDraft = films.some(film => film.id === draft.id), selectionFilm, tab, panel, programPreviewDuration, selection, poster, infoSaved = false, metricsOnly = false }) {
   const items = [...films, ...programs];
-  const overview = statsList(sumFilmStats(items));
-  const reports = new Map(items.map(item => [item.id, statsList({...item.stats, ...item.lineupViews}, detailLabels, item.id)]));
-  if (metricsOnly) return overview + [...reports.values()].join('');
-  const cards = films.map(film => {
-    const path = '/embed/' + encodeURIComponent(film.id);
-    const fields = selectionFilm === film.id ? selection : film.info?.byline ? 'byline' : '';
-    const style = posterChoice(selectionFilm === film.id ? poster : null);
-    const preview = savedPreviewSeconds(film.previewSeconds, film.duration) ? `<a class="primary-link secondary" href="/setup/preview/${escapeHtml(film.id)}">Watch private preview</a>` : '';
-    const terms = film.published ? 'Unpublishing closes the preview and new sales. Existing viewers retain paid access.' :
-      'Publishing makes this film available to viewers and allows other sites to embed it.';
-    return `<details class="dashboard-film" name="films" id="${escapeHtml(film.id)}"${selectionFilm === film.id ? ' open' : ''}>
-      <summary><span class="film-title">${escapeHtml(film.title)}</span><span class="film-meta">${film.published ? 'Published' : 'Private'} · ${formatDuration(film.duration)}</span></summary>
-      <div class="film-panel">${preview}<p><a href="/setup/screeners/${escapeHtml(film.id)}">Screening links</a> · <a href="/setup/audience/${escapeHtml(film.id)}">Audience</a></p>
-      ${film.unsupportedSubtitles?.length ? '<p class="hint">The player could not use these subtitle tracks: ' + film.unsupportedSubtitles.map(escapeHtml).join(', ') + '. Include a text, DVD or Blu-ray subtitle track when preparing the film.</p>' : ''}
-      ${reports.get(film.id)}<p><a href="/setup/subtitles/${escapeHtml(film.id)}">Manage SRT subtitles</a></p>${thumbnailEditor(film, csrf)}${priceEditor(film, csrf)}${filmInfoEditor(film, csrf, fields, style, infoSaved && selectionFilm === film.id)}
-      ${film.published ? embedBuilder(film, origin + path, previewOrigin + path, fields, style) : ''}
-      <form class="film-publication" action="/setup/dashboard/publication" method="post">${hidden('csrf', csrf)}${hidden('filmId', film.id)}
-        <p class="hint">${terms}</p><button type="submit" class="${film.published ? 'secondary' : 'primary'}" name="visibility" value="${film.published ? 'private' : 'public'}">
-          ${film.published ? 'Unpublish film' : 'Publish film'}</button></form></div></details>`;
-  }).join('');
-  const programCards = programs.map(program => {
-    const id = escapeHtml(program.id), path = '/embed/' + id;
-    const fields = selectionFilm === program.id ? selection : infoFields.map(field => field.name).join(',');
-    const style = posterChoice(selectionFilm === program.id ? poster : null);
-    const count = program.members.filter(item => item.role === 'film').length;
-    const status = program.published ? 'Published' : program.unavailableTitle ? 'Sales paused' : 'Draft';
-    return `<details class="dashboard-film" name="programs" id="${id}"${selectionFilm === program.id ? ' open' : ''}>
-      <summary><span class="film-title">${escapeHtml(program.title || 'Untitled program')}</span><span class="film-meta">${status} · ${count} ${count === 1 ? 'film' : 'films'}</span></summary>
-      <div class="film-panel">${program.unavailableTitle ? `<p class="feedback error">Sales are paused because the original file for <strong>${escapeHtml(program.unavailableTitle)}</strong> changed or is missing. Restore the original in storage, or edit the lineup to replace or remove this title. Publish the program again to reopen sales.</p>` : ''}
-      <div class="film-actions"><a class="primary-link" href="/setup/program/${id}">Edit program</a> <a href="/setup/audience/${id}">Audience</a>
-      ${count >= 2 ? `<a href="/setup/preview/${id}">Private program preview</a>` : ''}</div>
-      ${reports.get(program.id)}
-      ${program.published ? embedBuilder(program, origin + path, previewOrigin + path, fields, style, true) +
-        `<form method="post" action="/setup/program/${id}">${hidden('csrf', csrf)}${hidden('version', program.version)}
-        <button class="secondary" name="action" value="unpublish">Unpublish program</button></form>` : ''}
-      </div></details>`;
-  }).join('');
-  const createProgram = films.length >= 2 ? `<form action="/setup/program/create" method="post">${hidden('csrf', csrf)}<button type="submit" class="primary">Create program</button></form>` : '';
+  const totals = sumFilmStats(items);
+  const history = revenueHistory(recentRevenue, items) || (totals.revenue
+    ? '<p class="hint">No revenue in the last 30 days.</p>'
+    : '<p class="hint">After your first paid order, you’ll see a 30-day revenue chart and your top titles here.</p>');
+  const overview = statsList(totals, 'overview', { history });
+  const report = item => statsList({ ...item.stats, ...item.lineupViews }, item.id);
+  if (metricsOnly) return overview + items.map(report).join('');
+  const activeFilms = films.filter(film => !film.archived);
+  const activePrograms = programs.filter(program => !program.archived);
+  const archived = items.filter(item => item.archived);
+  const alert = error ? `<div class="feedback error" role="alert" tabindex="-1" autofocus>${escapeHtml(error.message || error)}${error.href
+    ? ` <a href="${escapeHtml(error.href)}">${escapeHtml(error.label)}</a>` : ''}</div>` : '';
+  const subtitleTracks = new Map([...films.map(film => [film.id, film.subtitleTracks]), ...extraTracks]);
+
+  function details(item, selected, count) {
+    const program = Boolean(item.members);
+    const canPreview = program ? item.title && count >= 2
+      : savedPreviewSeconds(item.previewSeconds, item.duration);
+    const actions = titleActions(item, csrf, canPreview);
+    if (item.archived) return actions;
+    const fields = selected && selection !== undefined ? selection :
+      infoFields.filter(({name}) => program || item.info?.[name]).map(({name}) => name).join(',');
+    const template = program ? (item.published ? item.publishedOffer?.posterTemplate : item.posterTemplate) : item.info?.posterTemplate;
+    const style = posterChoice((selected ? poster : null) ?? template);
+    const path = '/embed/' + encodeURIComponent(item.id);
+    const sharing = item.published ? embedBuilder(item, origin + path, previewOrigin + path, fields, style, program) : '';
+    const editor = program
+      ? renderProgramEditor(item, [...films, ...programExtras.filter(f => f.programId === item.id)], csrf, subtitleTracks)
+      : posterWorkspace(item, filmInfoEditor(item, csrf, fields, style, infoSaved && selected) +
+          thumbnailEditor(item, csrf) + subtitleEditor(item, csrf, item.subtitleTracks));
+    const notice = program && selected && programNotice ? `<p class="feedback" role="status">${escapeHtml(programNotice)}</p>` : '';
+    return notice + actions + editor + sharing;
+  }
+
+  function titleCard(item) {
+    const program = Boolean(item.members);
+    const selected = selectionFilm === item.id;
+    const active = selected && ['price','screeners','analytics'].includes(tab) && !(item.archived && tab === 'price') ? tab : 'details';
+    const count = item.members?.filter(m => m.role === 'film').length;
+    const length = program ? lineupSummary(count) : formatDuration(item.duration);
+    const status = item.archived ? (program ? 'Archived program' : 'Archived film') : item.published ? 'Published' :
+      item.unavailableTitle ? 'Sales paused' : program ? 'Draft' : 'Private';
+    let content;
+    if (active === 'screeners') content = panel;
+    else if (active === 'analytics') content = `<section class="section-stack title-sales"><h3>Lifetime viewing and sales</h3>${report(item)}</section>${panel}`;
+    else if (active === 'price') content = priceEditor(program ? {...item, duration:programPreviewDuration} : item, csrf);
+    else content = details(item, selected, count);
+    return `<details class="dashboard-film" name="${item.archived ? 'archive' : program ? 'programs' : 'films'}" id="${escapeHtml(item.id)}"${selected ? ' open' : ''}>
+      <summary><span class="film-title">${escapeHtml(item.title || 'Untitled program')}</span><span class="film-meta">${status} · ${length}</span></summary>
+      <div class="film-panel">${filmNavigation(item, active)}${item.unavailableTitle ? `<p class="feedback error">Sales are paused because the original file for <strong>${escapeHtml(item.unavailableTitle)}</strong> changed or is missing. Restore the original or update the lineup. Publish the program again to reopen sales.</p>` : ''}
+      ${selected ? alert : ''}${content}</div></details>`;
+  }
+  const createProgram = activeFilms.length >= 2 ? `<form action="/setup/program/create" method="post">${hidden('csrf', csrf)}<button type="submit" class="primary">Create program</button></form>` : '';
   const pendingProgramVideo = !completedDraft && draft.programTarget;
   const continueVideo = pendingProgramVideo ? `<a class="primary-link${createProgram ? ' secondary' : ''}" href="/setup/dashboard/new">Continue ${escapeHtml(draft.programTarget.role)} video</a>` : '';
   const add = completedDraft
@@ -411,11 +476,13 @@ export function renderDashboard({ csrf, owner, error, films, programs = [], orig
     : pendingProgramVideo ? '' : `<a class="primary-link" href="/setup/dashboard/new">${draft.title || draft.rights ? 'Continue film draft' : 'Add a film'}</a>`;
   return workspacePage('Dashboard', csrf, `<div class="workspace-intro"><h1>Dashboard</h1>
     <p class="account">Signed in as ${escapeHtml(owner)}</p></div>
-    ${error ? `<div class="feedback error" role="alert">${escapeHtml(error)}</div>` : ''}
-    <section class="film-card" id="overview"><h2>Overview</h2>${overview}
-      <div class="analytics-links">${analyticsGuide()}<a href="/setup/settings#payments">Payment settings</a></div></section>
-    <section class="film-list" id="films"><header class="film-list-header"><h2>Films</h2><div class="film-actions">${add}<a href="/setup/vimeo">Import from Vimeo</a></div></header>
-      ${cards || '<p>You have no saved films yet.</p>'}</section>
+    ${items.some(item => item.id === selectionFilm) ? '' : alert}
+    <section class="film-card" id="overview">
+      <header class="section-head"><div class="settings-title"><h2>Overview</h2><span class="hint">All time</span></div>${analyticsGuide()}</header>
+      ${overview}</section>
+    <section class="film-list" id="films"><header class="film-list-header"><h2>Films</h2><div class="film-actions">${add}<a class="primary-link secondary" href="/setup/vimeo">Import from Vimeo</a></div></header>
+      ${activeFilms.map(titleCard).join('') || '<p>No active films.</p>'}</section>
     <section class="film-list" id="programs"><header class="film-list-header"><h2>Programs</h2><div class="film-actions">${continueVideo}${createProgram}</div></header>
-      ${programCards || '<p>Group your films into one screening with one embed and one checkout.</p>'}</section>`, { dashboard: true, builder: items.length > 0 });
+      ${activePrograms.map(titleCard).join('') || (activeFilms.length < 2 ? '<p>Add at least two films to your library to create a program.</p>' : '<p>Create a program to share a lineup through a screening link or paid embed.</p>')}</section>
+    ${archived.length ? `<section class="film-list" id="archive"><h2>Archive</h2>${archived.map(titleCard).join('')}</section>` : ''}`, { dashboard: true, builder: items.length > 0, programEditor: programs.length > 0 });
 }

@@ -1,9 +1,10 @@
+import { canonical } from './public-discovery.js';
 import { faqLink, siteBrand, siteFooter, siteIcons } from './site-frame.js';
 import { escapeHtml } from './film-embed.js';
 import { hidden } from './offer-fields.js';
 
 const publicDescriptions = new Map([
-  ['Rent and sell independent films on your own site', 'Give your audience a place to watch. Embed rentals and downloads on your own site with no Stream subscription or commission.'],
+  ['Rent and sell independent films on your own site', 'Share private screenings, track your audience and sell rentals and downloads on your own site with no Stream subscription or commission.'],
   ['Sign up', 'Reach viewers on the open web. Set your prices, keep your rights and sell rentals or downloads directly from your film player.'],
   ['Sign in', 'Sign in to Stream with a private email link.'],
   ['Screening room', 'Preview films and programs and rent or buy directly in the player.'],
@@ -25,16 +26,23 @@ function accountActions(csrf, admin) {
     <button class="sign-out" type="submit">Sign out</button></form>`;
 }
 
-export function workspacePage(title, csrf, content, { dashboard = false, builder = false, filmUpload = false, programEditor = false, programPreview = false, admin = false, faq = false, reference = false, signIn = false, guestSignIn = true, landing = false, viewer = false, screening = false, home = admin ? '/setup/admin' : '/', turnstile = false } = {}) {
+export function workspacePage(title, csrf, content, { dashboard = false, builder = false, filmUpload = false, vimeo = false, programEditor = false, programPreview = false, admin = false, faq = false, reference = false, signIn = false, guestSignIn = true, landing = false, publicPath = landing ? '/' : '', viewer = false, screening = false, home = admin ? '/setup/admin' : '/', turnstile = false } = {}) {
   const current = ' aria-current="page"';
+  const url = !viewer && !csrf && canonical(publicPath);
   const checkSession = !csrf && !viewer;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="referrer" content="same-origin">
+    <meta name="referrer" content="strict-origin">
     ${siteIcons}
     ${publicDescriptions.has(title) ? `<meta name="description" content="${escapeHtml(publicDescriptions.get(title))}">` : ''}
+    ${url ? `<link rel="canonical" href="${url}">
+    <meta property="og:type" content="website"><meta property="og:site_name" content="Stream">
+    <meta property="og:url" content="${url}"><meta property="og:title" content="${escapeHtml(title)} · Stream">
+    <meta property="og:description" content="${escapeHtml(publicDescriptions.get(title))}">
+    <meta name="twitter:card" content="summary">` : ''}
     <title>${escapeHtml(title)} · Stream</title><link rel="stylesheet" href="/site-frame.css"><link rel="stylesheet" href="/filmmaker.css">
     <link rel="stylesheet" href="/filmmaker-dark.css" media="(prefers-color-scheme: dark)" data-appearance-dark>
+    ${(builder || programEditor || filmUpload) ? '<script type="module" src="/setup/poster-preview.js"></script>' : ''}
     ${landing ? '<link rel="stylesheet" href="/filmmaker-home.css">' : ''}
     ${screening ? '<link rel="stylesheet" href="/screening.css">' : ''}
     ${checkSession ? '<script type="module" src="/setup/header-session.js"></script>' : ''}
@@ -43,12 +51,14 @@ export function workspacePage(title, csrf, content, { dashboard = false, builder
     <script type="module" src="/select-focus.js"></script>
     ${csrf ? '<script type="module" src="/setup/field-help.js"></script>' : ''}
     ${turnstile ? '<script src="/setup/turnstile-size.js" defer></script>' : ''}
-    ${signIn ? '<script src="/setup/sign-in.js" defer></script>' : csrf && !admin ? '<script type="module" src="/setup/navigation.js"></script>' : ''}
+    ${signIn ? '<script src="/setup/sign-in.js" defer></script>' : csrf && !admin ? `<script type="module" src="/setup/navigation.js"${builder ? ' blocking="render"' : ''}></script>` : ''}
     ${(builder || admin) && csrf ? '<script type="module" src="/setup/analytics-refresh.js"></script>' : ''}
-    ${builder ? '<script type="module" src="/setup/dashboard.js"></script><script type="module" src="/setup/thumbnail.js"></script>' : ''}
-    ${programEditor ? '<script type="module" src="/setup/program-editor.js"></script><script type="module" src="/setup/thumbnail.js"></script>' : ''}
+    ${builder ? '<script type="module" src="/setup/dashboard.js"></script>' : ''}
+    ${programEditor ? '<script type="module" src="/setup/program-editor.js"></script>' : ''}
+    ${builder || programEditor ? '<script type="module" src="/setup/thumbnail.js"></script>' : ''}
+    ${vimeo ? '<script type="module" src="/setup/vimeo-selection.js"></script>' : ''}
     ${filmUpload ? '<script type="module" src="/setup/video-upload.js"></script>' : ''}</head>
-    <body><a class="skip" href="#main">Skip to content</a>
+    <body${csrf || admin ? ' class="admin-workspace"' : ''}><a class="skip" href="#main">Skip to content</a>
     <header class="masthead"><div class="bar">${siteBrand(home)}
       ${faqLink(faq, admin ? '/setup/admin/faq' : csrf ? '/setup/faq' : '/faq')}
       ${guestSignIn && checkSession ? `<a href="${signInPath}" data-guest-sign-in>Sign in</a>` : ''}

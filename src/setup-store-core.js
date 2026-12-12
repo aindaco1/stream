@@ -2,6 +2,7 @@ import { vimeoStore } from './vimeo-store.js';
 import { audienceStore } from './audience.js';
 import { screenerStore } from './screener-store.js';
 import { providerStore } from './provider-store.js';
+import { reportingStore } from './reporting-store.js';
 import { couponStore } from './coupons.js';
 import { rentalReference } from './rental-reference.js';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
@@ -46,7 +47,8 @@ export function createSetupStore(db, key, paymentMode, transaction) {
     );
     CREATE TABLE IF NOT EXISTS film_subtitles (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, filmId TEXT NOT NULL, revision TEXT NOT NULL,
-      language TEXT NOT NULL, label TEXT NOT NULL, kind TEXT NOT NULL, vtt TEXT NOT NULL);
+      language TEXT NOT NULL, label TEXT NOT NULL, kind TEXT NOT NULL, vtt TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS subtitles_by_film ON film_subtitles(owner,filmId,revision);
     CREATE TABLE IF NOT EXISTS platform_admins (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS invitations (digest TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -115,6 +117,9 @@ export function createSetupStore(db, key, paymentMode, transaction) {
         db.exec("ALTER TABLE " + table + " ADD COLUMN audience TEXT NOT NULL DEFAULT 'filmmaker'");
       }
     }
+    // Older tracks keep their alphabetical order until the filmmaker saves a lineup.
+    if (!sql('PRAGMA table_info(film_subtitles)').all().some(c => c.name === 'position'))
+      db.exec('ALTER TABLE film_subtitles ADD COLUMN position INTEGER NOT NULL DEFAULT 0');
     const counts = sql('PRAGMA table_info(film_counts)').all();
     if (!counts.some(c => c.name === 'watchSeconds')) {
       db.exec('ALTER TABLE film_counts ADD COLUMN watchSeconds INTEGER NOT NULL DEFAULT 0');
@@ -221,12 +226,14 @@ export function createSetupStore(db, key, paymentMode, transaction) {
       AND paidAt<? AND (? IS NULL OR platform=?) ORDER BY paidAt,orderId LIMIT ?`)
       .all(Math.floor(Date.now()/1000)-feeReviewAgeSeconds,platform,platform,limit);
   }
+  const providers = providerStore(db,key);
   const store = {
     paymentMode,
     ...programStore(db, transaction, (owner,id) => store.film(owner,id)),
     ...recoveryStore(db, key, paymentMode),
     ...couponStore(db,transaction),
-    ...providerStore(db,key),
+    ...providers,
+    ...reportingStore(db,transaction,providers),
     ...vimeoStore(db,transaction),
     ...screenerStore(db,key,transaction),
     ...audienceStore(db,transaction),
@@ -487,19 +494,53 @@ export function createSetupStore(db, key, paymentMode, transaction) {
         return {matches};
       });
     },
+    programSubtitleTracks(owner, members) {
+      const rows = sql(`SELECT s.filmId,s.id,s.language,s.label,s.kind FROM json_each(?) m
+        JOIN films f ON f.id=m.value->>'$.filmId' AND f.owner=?
+        JOIN film_subtitles s ON s.filmId=f.id AND s.owner=f.owner AND s.revision=f.metadata->>'$.revision'
+        ORDER BY s.position,s.label,s.id`).all(JSON.stringify(members), owner);
+      return Map.groupBy(rows, track => track.filmId);
+    },
     subtitleList(owner,filmId,revision) {
-      return sql("SELECT id,language,label,kind,'text' AS format FROM film_subtitles WHERE owner=? AND filmId=? AND revision=? ORDER BY label,id").all(owner,filmId,revision);
+      return sql("SELECT id,language,label,kind,'text' AS format FROM film_subtitles WHERE owner=? AND filmId=? AND revision=? ORDER BY position,label,id").all(owner,filmId,revision);
     },
     subtitleFile(owner,filmId,revision,id) {
       return sql('SELECT vtt FROM film_subtitles WHERE owner=? AND filmId=? AND revision=? AND id=?').get(owner,filmId,revision,id)?.vtt;
     },
-    saveSubtitle(owner,filmId,revision,previous,track) {
+    saveSubtitleList(owner, filmId, revision, {original, rows}) {
       return transaction(() => {
-        if (store.film(owner,filmId)?.revision !== revision) return false;
-        if (previous && !sql('DELETE FROM film_subtitles WHERE owner=? AND filmId=? AND revision=? AND id=?').run(owner,filmId,revision,previous).changes) return false;
-        if (track) sql('INSERT INTO film_subtitles VALUES(?,?,?,?,?,?,?,?)').run('u-'+randomUUID(),owner,filmId,revision,track.language,track.label,track.kind,track.vtt);
-        return true;
+        if (store.film(owner, filmId)?.revision !== revision) return null;
+        const tracks = store.subtitleList(owner, filmId, revision);
+        if (tracks.length !== original.length || tracks.some((track, index) => track.id !== original[index])) return null;
+        const current = new Map(tracks.map(track => [track.id, track]));
+        const keep = new Set();
+        const saved = rows.map((row, position) => {
+          const {id, language, label, kind} = row;
+          const previous = current.get(id);
+          if (previous && row.vtt === undefined && language === previous.language && label === previous.label && kind === previous.kind) {
+            sql('UPDATE film_subtitles SET position=? WHERE id=? AND position<>?').run(position, id, position);
+            keep.add(id);
+            return previous;
+          }
+          const vtt = row.vtt ?? store.subtitleFile(owner, filmId, revision, id);
+          const next = 'u-' + randomUUID();
+          sql('INSERT INTO film_subtitles(id,owner,filmId,revision,language,label,kind,vtt,position) VALUES(?,?,?,?,?,?,?,?,?)')
+            .run(next, owner, filmId, revision, language, label, kind, vtt, position);
+          return {id: next, language, label, kind};
+        });
+        for (const id of current.keys()) {
+          if (!keep.has(id)) sql('DELETE FROM film_subtitles WHERE owner=? AND filmId=? AND revision=? AND id=?').run(owner, filmId, revision, id);
+        }
+        return saved;
       });
+    },
+    saveSubtitle(owner,filmId,revision,previous,track) {
+      const rows = store.subtitleList(owner, filmId, revision);
+      const original = rows.map(row => row.id);
+      const index = previous ? original.indexOf(previous) : rows.length;
+      if (index < 0) return false;
+      rows.splice(index, 1, ...(track ? [track] : []));
+      return Boolean(store.saveSubtitleList(owner, filmId, revision, { original, rows }));
     },
     viewerAccessById(id) { return accessOrder.get(id); },
     viewerOrderBySession(id) { return sql('SELECT * FROM viewer_test_orders WHERE sessionId=?').get(id); },
@@ -722,7 +763,8 @@ export function createSetupStore(db, key, paymentMode, transaction) {
       transaction(() => {
         sql('INSERT INTO buckets VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET sealed=excluded.sealed,config=excluded.config')
           .run(id, owner, JSON.stringify(config), sealed);
-        if (select) sql('UPDATE makers SET bucket_id=? WHERE id=?').run(id, owner);
+        if (select && sql('UPDATE makers SET bucket_id=? WHERE id=? AND bucket_id IS NOT ?').run(id, owner, id).changes)
+          sql('UPDATE reporting_checks SET due=0 WHERE owner=? AND account=?').run(owner, accountId);
         if (select) sql('DELETE FROM storage_drafts WHERE owner=?').run(owner);
       });
     },
@@ -800,9 +842,9 @@ export function createSetupStore(db, key, paymentMode, transaction) {
       return sql("UPDATE films SET metadata=json_set(metadata,'$.prices',json(?),'$.rentalHours',?,'$.previewSeconds',?,'$.screenerWatermark',json(COALESCE(?,metadata->'$.screenerWatermark','false'))) WHERE owner=? AND id=?")
         .run(JSON.stringify(prices), rentalHours, previewSeconds, JSON.stringify(screenerWatermark) ?? null, owner, id).changes === 1;
     },
-    setFilmInfo(owner, id, info) {
-      return sql("UPDATE films SET metadata=json_set(metadata,'$.info',json(?)) WHERE owner=? AND id=?")
-        .run(JSON.stringify(info), owner, id).changes === 1;
+    setFilmInfo(owner, id, info, title) {
+      return sql(`UPDATE films SET metadata=json_set(metadata,'$.info',json(?),'$.title',COALESCE(?,metadata->>'$.title'))
+        WHERE owner=? AND id=?`).run(JSON.stringify(info), title ?? null, owner, id).changes === 1;
     },
     beginThumbnailEdit(owner, id) {
       const lock = randomUUID(), now = Date.now();
@@ -828,12 +870,21 @@ export function createSetupStore(db, key, paymentMode, transaction) {
         }
       });
     },
-    setFilmPublication(owner, id, published) {
+    restoreTitle(owner, id) {
+      const program = isProgramId(id);
+      return sql(`UPDATE ${program ? 'programs' : 'films'} SET metadata=json_remove(metadata,'$.archived')
+        ${program ? ', version=version+1' : ''} WHERE owner=? AND id=? AND metadata->>'$.archived'=1`)
+        .run(owner, id).changes === 1;
+    },
+    setFilmPublication(owner, id, published, { archive = false } = {}) {
       return transaction(() => {
+        if (published && archive) return false;
         const changed = sql(`INSERT INTO film_publication (filmId,owner,published) SELECT id,owner,? FROM films WHERE id=? AND owner=?
+          AND metadata->>'$.archived' IS NOT 1 AND id NOT IN (SELECT filmId FROM program_videos)
           ON CONFLICT(filmId) DO UPDATE SET published=excluded.published WHERE owner=excluded.owner`)
           .run(published ? 1 : 0, id, owner).changes === 1;
         if (changed && !published) {
+          if (archive) sql("UPDATE films SET metadata=json_set(metadata,'$.archived',json('true')) WHERE owner=? AND id=?").run(owner,id);
           sql("UPDATE viewer_test_orders SET withdrawalState='requested' WHERE owner=? AND filmId=? AND status='pending' AND withdrawalState IS NULL").run(owner,id);
           store.withdrawProgramsContaining(owner,id);
         }

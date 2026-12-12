@@ -1,4 +1,5 @@
 import { serveScreener } from './screener-viewer.js';
+import { discoveryFile } from './public-discovery.js';
 import { privacyPage } from './privacy-policy.js';
 import { rangeFor } from './http-range.js';
 import { workspacePage } from './setup-view.js';
@@ -20,7 +21,7 @@ import { renderFilmmakerFaq } from './filmmaker-help.js';
 import { createSetup } from './setup.js';
 import { accessPath } from './workspace-access.js';
 import { escapeHtml, posterChoice, selectedFields } from './film-embed.js';
-import { exampleHeaders, examplePlayer, renderPlayer, stripePlayerHeaders } from './player-page.js';
+import { editorPosterFrame, editorPosterHeaders, exampleHeaders, examplePlayer, renderPlayer, stripePlayerHeaders } from './player-page.js';
 import { programPresentation, streamProgramArchive } from './program-delivery.js';
 import { stripeMode } from './stripe-mode.js';
 import { playbackSettings } from './operator.js';
@@ -219,11 +220,10 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         });
       };
       const read = req.method === 'GET' || req.method === 'HEAD';
-      if (setup && ((read && (path === '/' || path === '/privacy')) || path === '/setup' || path.startsWith('/setup/') || accessPath(path))) {
+      const discovery = setup && read && discoveryFile(path);
+      if (discovery) return send(200, discovery.type, discovery.body);
+      if (setup && ((read && (path === '/' || path === '/privacy' || path === '/faq')) || path === '/setup' || path.startsWith('/setup/') || accessPath(path))) {
         return await setup.handle(req, { path, origin, send, sendMp4 });
-      }
-      if (setup && read && path === '/faq') {
-        return send(303, 'text/plain', '', { Location: '/setup/faq' });
       }
       const hasWorkspace = workspaceOrigin && workspaceOrigin !== origin && (!publicOrigin || workspaceOrigin.startsWith('https://'));
       if (!setup && read && path === '/' && hasWorkspace) return send(303, 'text/plain', '', { Location: workspaceOrigin + '/' });
@@ -237,6 +237,7 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
           path === '/faq' ? renderFilmmakerFaq(mode, checkout?.salesTerritory) : renderFilmmakerAgreement(edition), { faq: path === '/faq', viewer: true }),
           { 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'" });
       }
+      if (setup && read && path === '/poster-frame') return send(200, 'text/html; charset=utf-8', editorPosterFrame(template, setup.posterPlayback ?? {mode, payable: Boolean(checkout), checkout, recovery}), editorPosterHeaders);
       if (setup && read && path === examplePath) return send(200, 'text/html; charset=utf-8', examplePlayer(template), exampleHeaders);
       if (setup && path === examplePath + '/checkout') {
         const request = new Request(new URL(req.url, origin), { method: req.method, headers: req.headers });
@@ -306,7 +307,7 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         if (!spec) return fail(404);
         const payable = Boolean(checkout && spec.id);
         const params = new URL(req.url, origin).searchParams;
-        const show = params.get('show'), style = posterChoice(params.get('poster'));
+        const show = params.get('show'), style = posterChoice(params.get('poster') ?? published?.posterTemplate ?? published?.info?.posterTemplate);
         const fields = selectedFields(show || '');
         const program = spec.type === 'program' && (published ? programPresentation(published, show === null ? undefined : fields) : { title: 'Private screening', lineup: [] });
         const html = renderPlayer(template, { published, style, fields, program, payable, checkout, recovery, mode,
@@ -403,18 +404,24 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         if (!await checkout.verifyPurchase({ offer: spec, orderId: purchase.orderId })) return fail(403);
         const authorized = () => checkout.accessAllowed({offer:spec,orderId:purchase.orderId,kind:'buy'});
         if (!authorized()) return fail(403);
+        async function deliver(stream, fullFile) {
+          const controller = new AbortController();
+          const cancel = () => { if (!res.writableFinished) controller.abort(); };
+          res.once('close', cancel);
+          try { await pipeline(stream(controller.signal), res, {signal: controller.signal}); }
+          finally { res.off('close', cancel); }
+          if (spec.type === 'program' && fullFile) {
+            try { catalog.recordProgramDownload?.(spec, memberId); }
+            catch { console.warn('Could not record program download.'); }
+          }
+        }
         if (spec.type === 'program' && !memberId) {
           const files = [];
           for (const member of spec.lineup) files.push(await catalog.programFile(id, revision, member.id));
           if (!authorized()) return fail(403);
           res.writeHead(200, { ...headers, 'Content-Type':'application/zip', 'Content-Disposition':attachmentName(spec.title,'zip') });
           if (req.method === 'HEAD') return res.end();
-          const controller = new AbortController();
-          const cancel = () => controller.abort();
-          res.once('close',cancel);
-          try { await pipeline(streamProgramArchive(files,controller.signal,authorized),res,{signal:controller.signal}); }
-          finally { res.off('close',cancel); }
-          return;
+          return await deliver(signal => streamProgramArchive(files, signal, authorized), true);
         }
         const file = memberId ? await catalog.programFile(id, revision, memberId) : await catalog.download(id, downloadGrant);
         if (!authorized()) return fail(403);
@@ -427,18 +434,13 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
           ...(range && { 'Content-Range': 'bytes ' + from + '-' + to + '/' + file.size }),
           'Content-Length': to - from + 1 });
         if (req.method === 'HEAD') return res.end();
-        const controller = new AbortController();
-        const cancel = () => controller.abort();
-        res.once('close', cancel);
-        async function* original() {
-          for await (const chunk of file.stream(from,to + 1,controller.signal)) {
+        async function* original(signal) {
+          for await (const chunk of file.stream(from, to + 1, signal)) {
             if (!authorized()) throw new Error('Purchase revoked.');
             yield chunk;
           }
         }
-        try { await pipeline(original(), res, { signal: controller.signal }); }
-        finally { res.off('close', cancel); }
-        return;
+        return await deliver(original, from === 0 && to === file.size - 1);
       }
       if (['checkout', 'buy', 'abandon', 'order', 'session', 'airplay'].includes(action)) {
         if (action !== 'session' && (!checkout || !spec.id)) return fail(404);

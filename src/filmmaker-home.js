@@ -28,6 +28,14 @@ export function filmmakerHome() {
         <a href="/faq#costs">See fees and payout examples</a>
       </div>
     </section>
+    <section class="home-notes" aria-label="Private screenings and audience">
+      <div><h2>Share a cut before release.</h2>
+        <p>Send a <a href="/faq#screening-links">private screening link</a> to a festival jury or a friend. Choose who can watch, set an expiry date and limit the number of screenings. You can share a film or a whole program without selling tickets.</p>
+      </div>
+      <div><h2>See where viewers stay.</h2>
+        <p>Follow <a href="/faq#dashboard-analytics">audience retention</a> from the opening scene to the credits. Compare starts and watch time across a program, and see which films buyers downloaded.</p>
+      </div>
+    </section>
     <section class="home-notes" aria-label="Screeners and screenings">
       <div><h2>Send a rental screener.</h2>
         <p>Sending a film to a programmer or a critic? Turn on <a href="/faq#watermark">rental watermarking</a>. A small rental code changes position inside the picture and appears for <strong>four seconds each minute</strong>.</p>
@@ -43,7 +51,7 @@ export function filmmakerHome() {
         <p>A viewer who rented on a laptop can open their <strong>private rental link</strong> on another device. In Safari, they can <a href="/faq#tv">send the film to an AirPlay TV</a> on the same Wi-Fi and settle in for the screening.</p>
       </div>
       <div><h2>Let viewers choose the subtitles.</h2>
-        <p>Upload an SRT file or use the tracks already in your film. Viewers can open the <strong>captions menu</strong> to choose dialogue subtitles or captions with sound cues. <a href="/faq#subtitles">See supported subtitle tracks</a>.</p>
+        <p>Upload a film directly or <a href="/faq#vimeo">import from Vimeo</a> where available. Add an SRT file or use the tracks already in your film. Viewers can open the <strong>captions menu</strong> to choose dialogue subtitles or captions with sound cues. <a href="/faq#subtitles">See supported subtitle tracks</a>.</p>
       </div>
     </section>`, { landing: true });
 }

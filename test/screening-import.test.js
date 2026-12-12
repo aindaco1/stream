@@ -3,14 +3,16 @@ import test from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createSetup } from '../src/setup.js';
+import { renderSettingsPage } from '../src/setup-view.js';
 import { makeServer } from '../src/server.js';
 import { createPublicFilms } from '../src/public-films.js';
 import { createFileSource, createR2Source } from '../src/source.js';
 import { openFilm } from '../src/media.js';
 import { vimeoRunner } from '../src/vimeo-import.js';
 import { cloudflareReport, periodEstimate, storageEstimate } from '../src/storage-billing.js';
+import { refreshDueReports } from '../src/cloudflare-reporting.js';
 import { filmUploadBucket } from './fixtures/film-upload-r2.js';
 
 const sourceFile = new URL('../public/market-street-excerpt.mp4', import.meta.url);
@@ -58,6 +60,7 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
     id,
     revision: rev,
     title: 'Festival cut',
+    prices: { rent: null, buy: null },
     duration: film.duration,
     rights,
     objectKey: 'cut.mp4',
@@ -74,11 +77,17 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
       body: new URLSearchParams({ csrf: session.csrf, ...fields }),
       redirect: 'manual'
     });
+  assert.equal((await submit({ action:'create', label:'Review', scope:'unknown', days:7 })).status, 422);
+  assert.equal((await submit({ action:'create', label:'Review', scope:'person', days:7 })).status, 422);
+  assert.deepEqual(store.screeningLinks(owner, id), []);
   assert.equal(
     (await submit({ action: 'create', label: 'Press', password: 'film pass', days: 7, limit: 1 })).status,
     303
   );
   const [link] = store.screeningLinks(owner, id);
+  assert.equal(store.filmPublication(id), undefined, 'private screening does not publish the film');
+  assert.ok(store.setFilmPublication(owner, id, false, { archive: true }));
+  assert.equal((await submit({ action: 'create', label: 'New', days: 7 })).status, 409);
   assert.match(await (await fetch(manager, { headers: { Cookie: cookie } })).text(), /Press/);
   const catalog = createPublicFilms({ store, sourceFor: () => createFileSource(sourceFile), env: {} });
   const server = await makeServer(null, { catalog, screenerStore: store });
@@ -86,6 +95,11 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = viewer + '/s/' + link.token + '/';
   const land = await fetch(url);
+  assert.equal(land.headers.get('referrer-policy'), 'strict-origin');
+  assert.equal(land.headers.get('cross-origin-resource-policy'), 'same-origin');
+  assert.equal(land.headers.get('x-frame-options'), 'DENY');
+  assert.equal(land.headers.get('x-robots-tag'), 'noindex');
+  assert.match(land.headers.get('cache-control'), /no-store/);
   assert.doesNotMatch(await land.text(), /Festival cut/);
   const device = land.headers.get('set-cookie').split(';')[0];
   const post = (name, fields = {}) =>
@@ -96,6 +110,9 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
       redirect: 'manual'
     });
   assert.equal((await fetch(url + 'index.m3u8', { headers: { Cookie: device } })).status, 410);
+  assert.equal((await post('unlock', [['password','film pass'],['password','wrong']])).status, 400);
+  assert.equal((await fetch(url + 'unlock', {method:'POST', headers:{Origin:viewer, Cookie:device},
+    body:'password=film+pass'})).status, 415);
   assert.equal((await post('unlock', { password: 'wrong' })).status, 403);
   assert.equal((await post('unlock', { password: 'film pass' })).status, 303);
   assert.deepEqual(
@@ -103,6 +120,9 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
     [303, 303]
   );
   assert.match(await (await fetch(url, { headers: { Cookie: device } })).text(), /Festival cut/);
+  assert.ok(store.restoreTitle(owner, id));
+  assert.equal(store.setFilmInfo(owner, id, {}, 'Festival premiere'), true);
+  assert.match(await (await fetch(url, { headers: { Cookie: device } })).text(), /Festival premiere/);
   const media = (name) => fetch(url + name, { headers: { Cookie: device } });
   assert.match(await (await media('index.m3u8')).text(), /#EXT-X-KEY/);
   assert.equal((await (await media('key')).arrayBuffer()).byteLength, 16);
@@ -112,9 +132,12 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
     const browser = await chromium.launch({ channel: process.env.STREAM_BROWSER_CHANNEL || 'chromium' });
     try {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-      const [key, val] = device.split('=');
-      await page.context().addCookies([{ name: key, value: val, url }]);
-      await page.goto(url);
+      await submit({ action: 'create', label: 'Browser screening', password: 'second pass', days: 7, limit: 1 });
+      const separate = store.screeningLinks(owner, id).find((entry) => entry.label === 'Browser screening');
+      await page.goto(viewer + '/s/' + separate.token + '/');
+      await page.getByLabel('Password').fill('second pass');
+      await page.getByRole('button', { name: 'Open screening' }).click();
+      await page.getByRole('button', { name: 'Play film' }).click();
       await page.locator('video').evaluate((el) => el.play());
       await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0.25);
       assert.ok(await page.locator('video').evaluate((el) => el.clientWidth <= innerWidth));
@@ -125,7 +148,114 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
   }
   assert.equal((await submit({ action: 'revoke', link: link.id })).status, 303);
   assert.equal((await media('0.ts')).status, 410);
-  assert.equal(store.filmPublication(id), undefined);
+  assert.equal(store.filmPublication(id).published, 0);
+});
+test('a private program link plays the saved lineup under one admission', async t => {
+  const sourceFor = () => createFileSource(sourceFile);
+  const { store, owner, origin, listen, session, cookieId } = await fixture(t, { sourceFor });
+  const media = await openFilm(sourceFor(), { previewSeconds: 0 });
+  const titles = ['Welcome', 'First feature', 'Second feature'];
+  const members = titles.map((title, i) => {
+    const id = 'f-' + randomUUID();
+    store.saveFilm(owner, bucket, {id, title, revision:media.revision, duration:media.duration,
+      rights, objectKey:i + '.mp4', previewSeconds:0, prices:{rent:null, buy:null}});
+    return {filmId:id, role:i === 0 ? 'opening' : 'film'};
+  });
+  media.close();
+  const draft = store.createProgram(owner);
+  const program = store.saveProgram(owner, draft.id, {...draft, title:'Jury lineup', members, rights, previewSeconds:0,
+    prices:{rent:null, buy:null}}, draft.version);
+  const { sessionCookie } = await import('../src/workspace-access.js');
+  const cookie = sessionCookie(cookieId, 86400, 'filmmaker', false).split(';')[0];
+  const manager = origin + '/setup/screeners/' + program.id;
+  const submit = fields => fetch(manager, {method:'POST', headers:{Cookie:cookie, Origin:origin},
+    body:new URLSearchParams({csrf:session.csrf, ...fields}), redirect:'manual'});
+  const workspace = await (await fetch(manager, {headers:{Cookie:cookie}})).text();
+  assert.match(workspace, /<h3>Create screening link<\/h3>/);
+  assert.doesNotMatch(workspace, /<(?:summary|h[1-6])>Screening links<|<summary>Create screening link</i);
+  assert.equal((await submit({action:'create', label:'Selection jury', days:3, limit:1, password:'jury pass', version:program.version})).status, 303);
+  const [link] = store.screeningLinks(owner, program.id);
+  const updated = store.saveProgram(owner, program.id, {...program, title:'Changed lineup', members:[members[2],members[1]]}, program.version);
+  assert.equal((await submit({action:'create', label:'Old form', days:3, version:program.version})).status, 409);
+  assert.ok(store.setFilmPublication(owner, members[1].filmId, false, { archive: true }));
+  assert.equal((await submit({action:'create', label:'Archived member', days:3, version:updated.version})).status, 422);
+  assert.match(await (await fetch(manager, {headers:{Cookie:cookie}})).text(), /Restore or remove archived films/);
+  const catalog = createPublicFilms({store, sourceFor, env:{}});
+  const server = await makeServer(null, {catalog, screenerStore:store});
+  const viewer = await listen(server);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = viewer + '/s/' + link.token + '/';
+  async function openDevice() {
+    const landing = await fetch(url);
+    assert.doesNotMatch(await landing.text(), /Jury lineup|First feature|Welcome/);
+    const device = landing.headers.get('set-cookie').split(';')[0];
+    const get = path => fetch(url + path, {headers:{Cookie:device}, redirect:'manual'});
+    const post = (path, fields = {}) => fetch(url + path, {method:'POST', headers:{Cookie:device, Origin:viewer},
+      body:new URLSearchParams(fields), redirect:'manual'});
+    return {get, post};
+  }
+  const {get, post} = await openDevice();
+  assert.equal((await get('item/0/key')).status, 410);
+  assert.equal((await post('unlock', {password:'jury pass'})).status, 303);
+  assert.match(await (await get('')).text(), /Jury lineup/);
+  assert.equal((await get('item/1/index.m3u8')).status, 410);
+  assert.equal((await post('start')).status, 303);
+  assert.equal((await get('')).headers.get('location'), new URL('item/0/', url).pathname);
+  assert.equal((await get('item/3/')).status, 410);
+  const other = await openDevice();
+  await other.post('unlock', {password:'jury pass'});
+  assert.equal((await other.post('start')).status, 403);
+  const keys = [];
+  let admission;
+  for (const [i, title] of titles.entries()) {
+    const path = 'item/' + i + '/';
+    const player = await (await get(path)).text();
+    assert.match(player, new RegExp('aria-current="page">' + title + '<'));
+    const sessionId = /data-session="([^"]+)"/.exec(player)[1];
+    admission ??= sessionId;
+    assert.equal(sessionId, admission);
+    assert.equal((await get('')).headers.get('location'), new URL(path, url).pathname);
+    assert.match(await (await get(path + 'index.m3u8')).text(), /#EXT-X-KEY/);
+    keys.push(Buffer.from(await (await get(path + 'key')).arrayBuffer()).toString('hex'));
+    assert.ok((await (await get(path + '0.ts')).arrayBuffer()).byteLength > 188);
+    assert.equal((await post(path + 'progress', {session:admission, ended:'1', report:'{}'})).status, 204);
+  }
+  assert.equal(new Set(keys).size, titles.length);
+  assert.match(await (await get('')).text(), /0 screenings remaining/);
+  assert.equal((await get('item/0/key')).status, 410);
+  const analytics = await (await fetch(origin + '/setup/dashboard?tab=analytics&kind=screener&film=' + program.id, {headers:{Cookie:cookie}})).text();
+  assert.match(analytics, /Minutes watched/);
+  assert.match(analytics, /Second feature/);
+  const titleReport = await (await fetch(origin + '/setup/dashboard?tab=analytics&kind=screener&film=' + program.id +
+    '&member=' + members[0].filmId, {headers:{Cookie:cookie}})).text();
+  assert.match(titleReport, /<h4>Welcome<\/h4>/);
+  assert.match(titleReport, /No reportable viewing activity/);
+  assert.ok(store.restoreTitle(owner, members[1].filmId));
+  if (process.env.STREAM_SCREENING_BROWSER === '1') {
+    assert.equal((await submit({action:'create', label:'Updated lineup', days:3, limit:1, version:updated.version})).status, 303);
+    const [newLink] = store.screeningLinks(owner, program.id);
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch({channel:process.env.STREAM_BROWSER_CHANNEL || 'chromium'});
+    try {
+      const page = await browser.newPage({viewport:{width:390, height:844}});
+      await page.goto(viewer + '/s/' + newLink.token + '/');
+      await page.getByRole('button', {name:'Open screening'}).click();
+      await page.getByRole('button', {name:'Play program'}).click();
+      await page.getByText('1 of 2 · Second feature', {exact:true}).waitFor();
+      const video = page.locator('video');
+      await video.evaluate(el => el.play());
+      await page.waitForFunction(() => document.querySelector('video').currentTime > 0.25);
+      await video.evaluate(el => { el.currentTime = el.duration - 0.4; });
+      await page.getByText('2 of 2 · First feature', {exact:true}).waitFor();
+      await page.goto(viewer + '/s/' + newLink.token + '/');
+      assert.match(page.url(), /\/item\/1\/$/);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    } finally {
+      await browser.close();
+    }
+  }
+  assert.equal((await submit({action:'revoke', link:link.id})).status, 303);
+  assert.equal((await get('')).status, 410);
 });
 test('verified recipients get separate allowances and revoking one preserves others', async (t) => {
   const { store, owner } = await fixture(t);
@@ -259,9 +389,214 @@ test('select entire Vimeo library with exceptions, import one original into R2, 
   const [job] = store.vimeoJobs(owner);
   assert.equal(job.status, 'ready', job.error);
   assert.equal(store.film(owner, job.id).title, 'Cut 2');
+  assert.deepEqual(store.film(owner, job.id).prices, { rent: null, buy: null });
   assert.deepEqual([...r2.objects.values()][0].data, bytes);
   assert.equal(store.vimeoList(owner, batch, conn.account, 1).rows.find((r) => r.id === '2').eligible, 0);
 });
+async function reportingFixture(t, configured = true) {
+  const env = configured ? { CLOUDFLARE_OAUTH_CLIENT_ID: 'example-client', CLOUDFLARE_OAUTH_CLIENT_SECRET: 'private-client-secret' } : {};
+  const calls = [];
+  const provider = async (url, options) => {
+    const path = new URL(url).pathname;
+    calls.push({ path, ...options });
+    if (path === '/oauth2/token') {
+      const renewing = options.body.get('grant_type') === 'refresh_token';
+      if (options.body.get('code') === 'fail') throw new Error('private-client-secret');
+      return Response.json({
+        token_type: 'Bearer', expires_in: 3600, access_token: renewing ? 'usage-two' : options.body.get('code'),
+        refresh_token: renewing ? 'rotated-refresh' : 'first-refresh'
+      });
+    }
+    if (path === '/oauth2/revoke') return new Response(null, { status: 200 });
+    const auth = options.headers.Authorization;
+    if (auth === 'Bearer billing-only' && path.endsWith('/payment-methods'))
+      return Response.json({ success: true, result: [{ default: true }] });
+    if (/^Bearer usage-(one|two)$/.test(auth) && path.endsWith('/r2/metrics'))
+      return Response.json({ success: true, result: { standard: { published: { payloadSize: 12e9 } } } });
+    return new Response(null, { status: 403 });
+  };
+  const f = await fixture(t, { env, reportFetch: provider });
+  const headers = { Cookie: 'stream_setup=' + f.cookieId, Origin: f.origin };
+  const get = path => fetch(f.origin + path, { headers, redirect: 'manual' });
+  const post = (action, fields) => fetch(f.origin + '/setup/r2/billing', {
+    method: 'POST', headers, redirect: 'manual',
+    body: new URLSearchParams({ action, csrf: f.session.csrf, account: bucket.accountId, ...fields })
+  });
+  const start = async () => new URL((await post('connect')).headers.get('location'));
+  const callback = (url, code) => get('/setup/r2/billing/callback?state=' + url.searchParams.get('state') + '&code=' + code);
+  const read = service => f.store.providerData(f.owner, service, bucket.accountId);
+  return { ...f, calls, get, post, start, callback, read, provider, env };
+}
+
+test('Cloudflare consent connects R2 usage without a pasted token and refreshes separately from billing', async t => {
+  const { origin, store, owner, calls, get, post, start, callback, read } = await reportingFixture(t);
+  const page = await get('/setup/settings');
+  assert.match(page.headers.get('content-security-policy'), /form-action [^;]*https:\/\/dash.cloudflare.com/);
+  const html = await page.text();
+  assert.match(html, /Connect with Cloudflare/);
+  assert.doesNotMatch(html, /name="token"|private-client-secret/);
+  assert.equal((await post('connect', { csrf: 'invalid' })).status, 403);
+  assert.equal((await post('connect', { account: 'wrong' })).status, 409);
+  const auth = await start();
+  assert.equal(auth.origin + auth.pathname, 'https://dash.cloudflare.com/oauth2/auth');
+  assert.equal(auth.searchParams.get('redirect_uri'), origin + '/setup/r2/billing/callback');
+  assert.equal(auth.searchParams.get('scope'), 'workers-r2.metadata_read account-analytics.read offline_access');
+  assert.equal(auth.searchParams.get('code_challenge_method'), 'S256');
+  assert.doesNotMatch(auth.href, /secret|usage-one|account-api-tokens/);
+  const result = await callback(auth, 'usage-one');
+  assert.equal(result.headers.get('location'), '/setup/settings?reporting=billing#reporting');
+  const details = await (await get(result.headers.get('location'))).text();
+  assert.match(details, /Storage usage is connected/);
+  assert.match(details, /Skip for now/);
+  assert.doesNotMatch(details, /account_analytics|workers_r2|usage-one|first-refresh/);
+  assert.equal(calls[0].body.get('redirect_uri'), auth.searchParams.get('redirect_uri'));
+  assert.equal(createHash('sha256').update(calls[0].body.get('code_verifier')).digest('base64url'), auth.searchParams.get('code_challenge'));
+  assert.equal(calls[0].headers.Authorization, 'Basic ' + Buffer.from('example-client:private-client-secret').toString('base64'));
+  assert.equal(calls.length, 4);
+  assert.ok(calls.slice(1).every(c => c.headers.Authorization === 'Bearer usage-one' && !c.path.includes('payment')));
+  assert.equal(read('cf-report').bytes, 12e9);
+  assert.equal(read('cf-report').payment, 'unknown');
+  assert.equal(read('cf-token'), null);
+  assert.equal(read('cf-oauth'), null);
+  assert.equal(read('cf-usage').refresh, 'first-refresh');
+  const usage = await (await get('/setup/settings')).text();
+  assert.match(usage, /12 GB/);
+  assert.match(usage, /Add billing details/);
+  assert.doesNotMatch(usage, /usage-one|first-refresh|name="token"|Primary payment method on file/);
+  assert.match((await callback(auth, 'usage-one')).headers.get('location'), /expired/);
+  assert.equal(calls.length, 4);
+
+  store.saveProvider(owner, 'cf-usage', bucket.accountId, { ...read('cf-usage'), expires: 0 });
+  await post('refresh');
+  assert.equal(calls[4].body.get('refresh_token'), 'first-refresh');
+  assert.equal(read('cf-usage').refresh, 'rotated-refresh');
+  const manual = await (await get('/setup/settings?reporting=token')).text();
+  assert.match(decodeURIComponent(manual), /"key":"billing","type":"read"/);
+  assert.doesNotMatch(manual, /account_analytics|workers_r2/);
+  await post('refresh', { token: 'billing-only' });
+  assert.equal(read('cf-report').payment, 'present');
+  assert.equal(read('cf-report').bytes, 12e9);
+  const api = calls.slice(-6);
+  assert.equal(api.filter(c => c.headers.Authorization === 'Bearer billing-only').length, 3);
+  assert.equal(api.filter(c => c.headers.Authorization === 'Bearer usage-two').length, 3);
+  await post('disconnect');
+  assert.deepEqual(calls.slice(-2).map(c => c.body.get('token')), ['rotated-refresh', 'usage-two']);
+  for (const service of ['cf-report', 'cf-usage', 'cf-token']) assert.equal(read(service), null);
+  assert.equal(store.maker(owner).r2.bucket, bucket.bucket);
+});
+
+test('Cloudflare approval binds the session and account, handles denial and keeps previous reporting on errors', async t => {
+  const { store, owner, calls, get, post, start, callback, read } = await reportingFixture(t);
+  const url = await start();
+  const state = url.searchParams.get('state');
+  const path = '/setup/r2/billing/callback?state=';
+  assert.match((await get(path + 'wrong&code=test')).headers.get('location'), /expired/);
+  const pending = read('cf-oauth');
+  store.saveProvider(owner, 'cf-oauth', bucket.accountId, { ...pending, session: 'other' });
+  assert.match((await callback(url, 'usage-one')).headers.get('location'), /expired/);
+  store.saveProvider(owner, 'cf-oauth', bucket.accountId, { ...pending, until: 0 });
+  assert.match((await callback(url, 'usage-one')).headers.get('location'), /expired/);
+  store.saveProvider(owner, 'cf-oauth', bucket.accountId, pending);
+  assert.match((await get(path + state + '&error=access_denied')).headers.get('location'), /cancelled/);
+  assert.equal(calls.length, 0);
+  assert.match((await callback(await start(), 'fail')).headers.get('location'), /unavailable/);
+  assert.match((await callback(await start(), 'wrong-account')).headers.get('location'), /account/);
+  assert.equal(read('cf-usage'), null);
+  assert.equal(read('cf-report'), null);
+  await post('refresh', { token: 'billing-only' });
+  const report = read('cf-report');
+  assert.equal(report.payment, 'present');
+  assert.match((await post('refresh', { token: 'invalid-token' })).headers.get('location'), /invalid/);
+  assert.equal(read('cf-token'), 'billing-only');
+  assert.deepEqual(read('cf-report'), report);
+  const waiting = await start();
+  store.saveBucket(owner, { ...bucket, accountId: 'e'.repeat(32) });
+  assert.match((await callback(waiting, 'usage-one')).headers.get('location'), /expired/);
+  assert.deepEqual(read('cf-report'), report);
+});
+
+test('without OAuth configuration, Storage offers a prefilled read-only template and existing tokens still refresh', async t => {
+  const { post, get, read } = await reportingFixture(t, false);
+  const html = await (await get('/setup/settings')).text();
+  assert.match(html, /Set up reporting/);
+  assert.doesNotMatch(html, /name="token"|Connect with Cloudflare/);
+  const guided = await (await get('/setup/settings?reporting=setup')).text();
+  assert.match(guided, /Set up automatic reporting/);
+  assert.match(guided, /Skip for now/);
+  assert.match(guided, /Workers R2 Storage Metadata Read/);
+  const template = new URL(guided.match(/href="(https:\/\/dash.cloudflare.com\/\?to=\/:account\/api-tokens[^"]+)"/)[1].replaceAll('&amp;', '&'));
+  assert.deepEqual(JSON.parse(template.searchParams.get('permissionGroupKeys')), [
+    { key: 'billing', type: 'read' }, { key: 'account_analytics', type: 'read' }
+  ]);
+  const manual = await (await get('/setup/settings?reporting=token')).text();
+  assert.match(decodeURIComponent(manual), /"key":"account_analytics","type":"read"/);
+  assert.match(manual, /name="token"/);
+  await post('refresh', { token: 'billing-only' });
+  await post('refresh');
+  assert.equal(read('cf-report').payment, 'present');
+  assert.doesNotMatch(await (await get('/setup/settings')).text(), /billing-only|name="token"/);
+  await post('disconnect');
+  assert.equal(read('cf-token'), null);
+});
+
+test('scheduled Cloudflare checks renew access, preserve a failed reading and retry independently of visits', async t => {
+  const { store, owner, post, start, callback, read, env, provider, calls, get } = await reportingFixture(t);
+  const now = Date.now(), hour = 3600000;
+  let time = now;
+  t.mock.method(Date, 'now', () => time);
+  await callback(await start(), 'usage-one');
+  await post('refresh', { token: 'billing-only' });
+  const first = read('cf-report');
+  const initialCalls = calls.length;
+  time += 6 * hour - 1;
+  await refreshDueReports(store, env, provider);
+  assert.equal(calls.length, initialCalls);
+  time++;
+  await refreshDueReports(store, env, (url, options) => new URL(url).pathname === '/oauth2/token'
+    ? provider(url, options) : new Response(null, { status: 503 }));
+  assert.equal(read('cf-usage').refresh, 'rotated-refresh');
+  assert.deepEqual(read('cf-report'), first);
+  assert.match(await (await get('/setup/settings')).text(), /last check failed/);
+  time += hour - 1;
+  assert.equal(store.dueReports().length, 0);
+  time++;
+  await Promise.all([refreshDueReports(store, env, provider), refreshDueReports(store, env, provider)]);
+  assert.equal(read('cf-report').checked, time);
+  assert.equal(read('cf-report').payment, 'present');
+  assert.equal(calls.length, initialCalls + 8);
+  assert.equal(store.reportFailed(owner, bucket.accountId), false);
+  store.saveBucket(owner, { ...bucket, bucket: 'another-film-bucket' });
+  await refreshDueReports(store, env, provider);
+  assert.equal(read('cf-report').bucket, 'another-film-bucket');
+  assert.equal(store.dueReports().length, 0);
+  store.saveBucket(owner, { ...bucket, accountId: 'd'.repeat(32) });
+  time += 6 * hour;
+  assert.equal(store.dueReports().length, 0);
+  store.saveBucket(owner, bucket);
+  assert.equal(store.dueReports().length, 1);
+  await post('disconnect');
+  assert.equal(store.dueReports().length, 0);
+});
+
+test('a disconnect during an automatic check cannot restore a token or report', async t => {
+  const { store, post, read, env, provider } = await reportingFixture(t, false);
+  await post('refresh', { token: 'billing-only' });
+  const later = Date.now() + 7 * 3600000;
+  t.mock.method(Date, 'now', () => later);
+  const pause = Promise.withResolvers();
+  const pending = refreshDueReports(store, env, async (...args) => {
+    await pause.promise;
+    return provider(...args);
+  });
+  assert.match((await post('refresh')).headers.get('location'), /busy/);
+  await post('disconnect');
+  pause.resolve();
+  await pending;
+  assert.equal(read('cf-report'), null);
+  assert.equal(read('cf-token'), null);
+  assert.equal(store.dueReports().length, 0);
+});
+
 test('billing permissions, independent account meters and rate changes', async () => {
   const report = await cloudflareReport(
     bucket,
@@ -287,6 +622,42 @@ test('billing permissions, independent account meters and rate changes', async (
   assert.equal(storageEstimate(report, 42e9, Date.UTC(2026, 11, 11)), '$0.60');
   assert.equal(storageEstimate(report, 42e9, Date.UTC(2027, 3, 1)), '$0.74');
   assert.equal(storageEstimate(null, 42e9, Date.UTC(2026, 11, 11)), '$0.48–$0.63');
+});
+test('Storage separates bucket size, account allowances and projected costs without repeating actions', t => {
+  const checked = Date.UTC(2026, 11, 12, 18, 16);
+  t.mock.method(Date, 'now', () => checked);
+  const report = {
+    checked, subscription: 'R2 Standard', storageClass: 'Standard', payment: 'present',
+    bucketBytes: 1e7, bytes: 9.99e9, storageUsed: 8.2, classA: 820000, classB: 320000, cost: 0,
+    period: '2026-12-01', periodEnd: '2027-01-01', through: '2026-12-11T19:22:32Z'
+  };
+  const render = billing => renderSettingsPage({
+    csrf: 'form-token', r2: { ...bucket, status: 'ready', billing }
+  });
+  const html = render(report);
+  assert.match(html, /library<\/strong> · Standard bucket · 0\.01 GB/);
+  assert.match(html, /Current Standard storage · <strong>9\.99 GB/);
+  assert.match(html, /Dec 1, 2026 – Jan 1, 2027 \(UTC\)/);
+  assert.match(html, /8\.2 \/ 10 GB-month/);
+  assert.match(html, /820,000 of 1,000,000 requests \(82%\)/);
+  assert.match(html, /320,000 of 10,000,000 requests \(3%\)/);
+  assert.match(html, /Approaching allowance · Storage and Class A requests/);
+  assert.match(html, /Projected this period<\/dt><dd>\$9\.08/);
+  assert.match(html, /Reported so far<\/dt><dd>\$0\.00/);
+  assert.match(html, /Storage only \(full month\)<\/dt><dd>\$0\.00/);
+  assert.match(html, /Every 6 hours.*Last checked Dec 12, 2026, 6:16 PM UTC/);
+  for (const text of ['Approaching allowance', 'Replace R2 key', 'Use a different bucket',
+    'Storage setup and pricing FAQ', 'Refresh report', 'Replace reporting token', 'Disconnect reporting',
+    `https://dash.cloudflare.com/${bucket.accountId}/billing`]) {
+    assert.equal(html.split(text).length - 1, 1, text);
+  }
+  const partial = render({ ...report, classA: 1200000, classB: null, bucketBytes: null, payment: 'expired' });
+  assert.match(partial, /Size unavailable/);
+  assert.match(partial, /Allowance reached · Class A requests/);
+  assert.match(partial, /1,200,000 of 1,000,000 requests \(120%\)"\s+max="1000000" value="1000000"/);
+  assert.equal(partial.match(/<progress /g).length, 2);
+  assert.match(partial, /Insufficient data/);
+  assert.match(partial, /Update the expired primary card/);
 });
 test('period forecast prices prorated storage and rounds each request class independently', () => {
   const now = Date.UTC(2026, 11, 11);
@@ -351,9 +722,13 @@ test('OAuth callback, throttled library refresh and invalid payment prevent a tr
       assert.equal(init.body.get('code'), 'test-code');
       return Response.json({
         access_token: 'abc',
-        scope: 'public private video_files',
+        scope: 'public private video_files email',
         user: { uri: '/users/456', name: 'Jury' }
       });
+    }
+    if (new URL(url).pathname === '/me') {
+      assert.deepEqual(new URL(url).searchParams.get('fields').split(','), ['uri', 'name', 'email']);
+      return Response.json({ uri: '/users/456', name: 'Festival jury', email: 'jury@example.test' });
     }
     apiCalls++;
     if (rateLimited) return new Response(null, { status: 429, headers: { 'Retry-After': '60' } });
@@ -364,7 +739,7 @@ test('OAuth callback, throttled library refresh and invalid payment prevent a tr
           name: 'Festival',
           duration: 60,
           user: { uri: '/users/456' },
-          download: [{ quality: 'source', type: 'video/mp4', size: 10000 }]
+          download: [{ quality: 'hd', type: 'video/mp4', size: 10000 }]
         }
       ],
       paging: { next: null }
@@ -382,12 +757,26 @@ test('OAuth callback, throttled library refresh and invalid payment prevent a tr
       body: new URLSearchParams({ csrf: session.csrf, ...data })
     });
   const get = (path) => fetch(path, { headers: { Cookie: cookie }, redirect: 'manual' });
+  const disconnected = await (await get(url + '?step=transfers')).text();
+  assert.match(disconnected, />Connection<\/a>/);
+  assert.doesNotMatch(disconnected, />(Library|Transfers)<\/a>/);
   const auth = await (await post({ action: 'connect' })).text();
+  assert.match(auth, /scope=public\+private\+video_files\+email/);
   assert.match(auth, /Authorize access on Vimeo/);
   const state = store.providerData(owner, 'vimeo', 'oauth').state;
   assert.equal((await get(url + '/callback?code=test-code&state=wrong')).status, 403);
-  assert.equal((await get(url + '/callback?code=test-code&state=' + state)).status, 303);
-  await post({ action: 'refresh' });
+  const callback = url + '/callback?code=test-code&state=' + state;
+  for (const extra of ['&state=other', '&code=other']) assert.equal((await get(callback + extra)).status, 403);
+  const connected = await get(callback);
+  assert.equal(connected.status, 303);
+  assert.equal(connected.headers.get('referrer-policy'), 'strict-origin');
+  assert.equal((await get(callback)).status, 403);
+  const profile = await (await get(url + '?tab=connection')).text();
+  assert.match(profile, /jury@example\.test/);
+  assert.match(profile, /<h2>Festival jury<\/h2>/);
+  assert.match(await (await get(url + '?tab=connections')).text(), /<h2>Festival jury<\/h2>/);
+  assert.match(profile, />Disconnect<\/button>/);
+  assert.doesNotMatch(profile, />Refresh library<|>Transfers<\/a>/);
   for (let i = 0; i < 20 && !store.vimeoCooling('/users/456'); i++)
     await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(store.vimeoCooling('/users/456'), true);
@@ -398,6 +787,15 @@ test('OAuth callback, throttled library refresh and invalid payment prevent a tr
   await vimeoRunner(store, { fetchImpl: provider })();
   const { batch } = store.vimeoIndex(owner, '/users/456');
   assert.match(await (await get(url)).text(), /Festival/);
+  const review = await post({ action: 'page', batch, visible: '12', selected: '12', navigate: 'review' });
+  assert.equal(review.status, 303);
+  assert.match(review.headers.get('location'), /step=review/);
+  const reviewPage = await get(new URL(review.headers.get('location'), origin));
+  const reviewHtml = await reviewPage.text();
+  assert.match(reviewHtml, /Import 1 video</);
+  assert.match(reviewHtml, /Import Vimeo’s streaming version of “Festival”/);
+  assert.match(reviewHtml, /Download sales require an original file/);
+  assert.equal(store.vimeoJobs(owner).length, 0, 'Reviewing the selection does not queue a transfer');
   await post({ action: 'all', batch });
   const { summary, selectionVersion } = store.vimeoList(owner, batch, '/users/456', 1);
   assert.equal(summary.count, 1);
@@ -414,6 +812,8 @@ test('OAuth callback, throttled library refresh and invalid payment prevent a tr
   });
   assert.match(await blocked.text(), /Update your primary payment method/);
   assert.equal(store.vimeoJobs(owner).length, 0);
+  await post({ action: 'disconnect' });
+  assert.doesNotMatch(await (await get(url)).text(), /jury@example\.test|>Library<\/a>/);
 });
 
 test('whole-library selection spans three picker pages and a changed selection needs a fresh confirmation', async (t) => {
@@ -518,4 +918,77 @@ test('mailbox verification uses the invited address and pause, resume and expiry
   assert.equal((await post('start', {})).status, 303);
   t.mock.method(Date, 'now', () => expires + 1);
   assert.equal((await post('start', {})).status, 410);
+});
+
+test('Vimeo library toggles selection across unseen pages and shows live import status in place', { skip: process.env.STREAM_SCREENING_BROWSER !== '1' }, async t => {
+  const { chromium } = await import('playwright');
+  const account = '/users/1234';
+  const source = Array.from({ length: 123 }, (_, i) => ({
+    uri: '/videos/' + (i + 1), name: 'Film ' + String(i + 1).padStart(3, '0'), duration: 60, user: { uri: account },
+    download: i === 122 ? [] : [{ type: 'video/mp4', quality: 'source', size: 10000 }]
+  }));
+  let reads = 0;
+  const { store, owner, origin, cookieId } = await fixture(t, { reportFetch: async url => {
+    assert.equal(new URL(url).pathname, '/me/videos');
+    reads++;
+    const page = Number(new URL(url).searchParams.get('page'));
+    return Response.json({ data: source.slice((page - 1) * 100, page * 100), paging: { next: page === 1 ? '/next' : null } });
+  } });
+  store.saveProvider(owner, 'vimeo', 'connection', { account, token: 'test', name: 'Studio' });
+  const browser = await chromium.launch({ channel: process.env.STREAM_BROWSER_CHANNEL || 'chromium' });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  await context.addCookies([{ name: 'stream_setup', value: cookieId, url: origin }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const url = origin + '/setup/vimeo';
+  await page.goto(url);
+  const toggle = page.locator('[data-bulk]');
+  await toggle.waitFor();
+  await page.evaluate(() => { window.libraryDocument = true; });
+  await toggle.click();
+  assert.equal(await toggle.textContent(), 'Clear Selection');
+  assert.match(await page.locator('output').textContent(), /122 videos selected/);
+  await page.getByRole('checkbox', { name: 'Film 001' }).uncheck();
+  assert.equal(await toggle.textContent(), 'Select All');
+  for (const count of [100, 123]) {
+    await page.locator('[data-more]').scrollIntoViewIfNeeded();
+    await page.waitForFunction(n => document.querySelectorAll('.library-item').length >= n, count);
+  }
+  assert.ok(await page.getByRole('checkbox', { name: 'Film 122' }).isChecked());
+  assert.ok(await page.getByRole('checkbox', { name: 'Film 123' }).isDisabled());
+  await toggle.click();
+  await toggle.click();
+  assert.match(await page.locator('output').textContent(), /0 videos selected/);
+  await page.getByRole('checkbox', { name: 'Film 122' }).check();
+  assert.equal(await page.evaluate(() => window.libraryDocument), true);
+  await page.getByRole('button', { name: 'Review selection' }).click();
+  await page.getByRole('button', { name: 'Import 1 video', exact: true }).waitFor();
+  assert.equal(reads, 2);
+  await page.getByRole('link', { name: 'Back to video selection' }).click();
+  const previousBatch = store.vimeoIndex(owner, account).batch;
+  await page.reload();
+  await page.waitForFunction(previous => {
+    const library = document.querySelector('[data-library]');
+    return library && library.dataset.batch !== previous && library.querySelector('output').textContent.includes('1 video selected');
+  }, previousBatch);
+  assert.equal(reads, 4);
+  const { batch } = store.vimeoIndex(owner, account);
+  const selected = store.vimeoList(owner, batch, account, 1);
+  assert.ok(store.vimeoQueueSelection(owner, batch, account, bucket, rights, 1, 10000, selected.selectionVersion));
+  const job = store.vimeoClaim();
+  assert.equal(job.source, '122');
+  await page.goto(url);
+  const activity = page.locator('[data-activity]');
+  await activity.getByText('Importing · Film 122').waitFor();
+  assert.equal(await activity.locator('.import-spinner').evaluate(el => getComputedStyle(el).animationName), 'none');
+  await page.evaluate(() => { window.libraryDocument = true; });
+  store.vimeoRelease(job.id, job.lease, 'queued', 5000);
+  await page.waitForFunction(() => document.querySelector('[data-activity] progress')?.value === 5000);
+  const last = store.vimeoClaim();
+  store.vimeoRelease(last.id, last.lease, 'ready', 10000);
+  await page.waitForFunction(() => document.querySelector('[data-activity]')?.innerHTML === '');
+  assert.equal(await page.evaluate(() => window.libraryDocument), true);
+  assert.equal(reads, 4);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });

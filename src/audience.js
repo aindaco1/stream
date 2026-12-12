@@ -1,8 +1,16 @@
+import { barChart } from './dashboard-chart.js';
 import { createHash } from 'node:crypto';
 import { escapeHtml as h } from './film-embed.js';
 
 const dayMs = 86400000;
 const dayKey = (time) => new Date(time).toISOString().slice(0, 10);
+function audienceWindow(owner, title, rev, kind, days) {
+  const kinds = kind === 'paid' ? ['rent', 'buy'] : [kind];
+  return {
+    where: ' WHERE owner=? AND title=? AND rev=? AND kind IN (' + kinds.map(() => '?').join(',') + ') AND day>=?',
+    args: [owner, title, rev, ...kinds, dayKey(Date.now() - (days - 1) * dayMs)]
+  };
+}
 const empty = () => ({
   visits: 0,
   admissions: 0,
@@ -37,6 +45,8 @@ export function audienceStore(db, transaction) {
     CREATE TABLE IF NOT EXISTS audience_program_sessions(owner TEXT,title TEXT,rev TEXT,kind TEXT,day TEXT,id TEXT,PRIMARY KEY(owner,title,rev,kind,id));
     CREATE INDEX IF NOT EXISTS program_session_age ON audience_program_sessions(day);
     CREATE TABLE IF NOT EXISTS audience_program_daily(owner TEXT,title TEXT,rev TEXT,kind TEXT,day TEXT,n INTEGER,PRIMARY KEY(owner,title,rev,kind,day));
+    CREATE TABLE IF NOT EXISTS program_downloads(owner TEXT,title TEXT,rev TEXT,day TEXT,member TEXT,n INTEGER,
+      PRIMARY KEY(owner,title,rev,day,member));
     CREATE TABLE IF NOT EXISTS audience_daily(owner TEXT,title TEXT,rev TEXT,kind TEXT,day TEXT,total TEXT,PRIMARY KEY(owner,title,rev,kind,day));`);
   const sql = (s) => db.prepare(s);
   function funnel(owner, title, rev, day) {
@@ -70,6 +80,18 @@ export function audienceStore(db, transaction) {
     }
   }
   return {
+    // An empty member is a whole-program ZIP. Never attribute it to each film.
+    recordProgramDownload(owner, title, rev, member = '') {
+      sql(`INSERT INTO program_downloads VALUES(?,?,?,?,?,1)
+        ON CONFLICT(owner,title,rev,day,member) DO UPDATE SET n=n+1`)
+        .run(owner, title, rev, dayKey(Date.now()), member);
+    },
+    programDownloads(owner, title, rev, days) {
+      const rows = sql(`SELECT member,sum(n) AS n FROM program_downloads
+        WHERE owner=? AND title=? AND rev=? AND day>=? GROUP BY member`)
+        .all(owner, title, rev, dayKey(Date.now() - (days - 1) * dayMs));
+      return new Map(rows.map(row => [row.member, row.n]));
+    },
     recordProgramStart(owner, title, rev, kind, id) {
       if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(id)) return;
       sql('INSERT OR IGNORE INTO audience_program_sessions VALUES(?,?,?,?,?,?)').run(
@@ -82,8 +104,7 @@ export function audienceStore(db, transaction) {
       );
     },
     programStarts(owner, title, rev, kind, days) {
-      const where = ' WHERE owner=? AND title=? AND rev=? AND kind=? AND day>=?';
-      const args = [owner, title, rev, kind, dayKey(Date.now() - (days - 1) * dayMs)];
+      const {where, args} = audienceWindow(owner, title, rev, kind, days);
       return (
         sql('SELECT count(*) AS n FROM audience_program_sessions' + where).get(...args).n +
         sql('SELECT coalesce(sum(n),0) AS n FROM audience_program_daily' + where).get(...args).n
@@ -163,12 +184,11 @@ export function audienceStore(db, transaction) {
       if (![7, 30, 90].includes(days)) days = 30;
       return transaction(() => {
         archive();
-        const args = [owner, title, rev, kind, dayKey(Date.now() - (days - 1) * dayMs)];
-        const where = 'owner=? AND title=? AND rev=? AND kind=? AND day>=?';
+        const {where, args} = audienceWindow(owner, title, rev, kind, days);
         const result = empty();
-        for (const row of sql('SELECT total FROM audience_daily WHERE ' + where).all(...args))
+        for (const row of sql('SELECT total FROM audience_daily' + where).all(...args))
           add(result, JSON.parse(row.total));
-        const rows = sql('SELECT day,recipient,report FROM audience_samples WHERE ' + where).all(...args);
+        const rows = sql('SELECT day,recipient,report FROM audience_samples' + where).all(...args);
         const cohorts = new Map();
         for (const row of rows) {
           if (!cohorts.has(row.day)) cohorts.set(row.day, new Set());
@@ -189,172 +209,197 @@ export function audienceStore(db, transaction) {
     }
   };
 }
-export function audiencePage(store, owner, film, params) {
-  const kind = ['preview', 'rent', 'buy', 'screener'].includes(params.get('kind'))
-    ? params.get('kind')
-    : 'screener';
+const screeningKinds = [['screener','Private screenings'], ['preview','Previews'], ['rent','Rentals'], ['buy','Purchases']];
+const programKinds = [['paid', 'Rentals and purchases'], ...screeningKinds];
+
+function reportFilters(id, params, fallback, kinds = screeningKinds) {
+  const kind = kinds.find(([value]) => value === params.get('kind'))?.[0] ?? fallback;
   const days = [7, 30, 90].includes(Number(params.get('days'))) ? Number(params.get('days')) : 30;
+  const select = (label, name, items, current) => `<label>${label}<select name="${name}">${items.map(([value, text]) =>
+    `<option value="${h(value)}"${value === current ? ' selected' : ''}>${h(text)}</option>`).join('')}</select></label>`;
+  function form(label, versions, revision, member) {
+    return `<header class="section-head"><h3>Audience</h3>
+      ${versions.length === 1 ? `<span class="hint">${h(versions[0][1])}</span>` : ''}</header>
+    <form class="filter-row" method="get" action="/setup/dashboard#${h(id)}">
+      <input type="hidden" name="film" value="${h(id)}"><input type="hidden" name="tab" value="analytics">
+      ${member ? `<input type="hidden" name="member" value="${h(member.id)}">` : ''}
+      ${select('Screening type', 'kind', kinds, kind)}
+      ${select('Period', 'days', [7,30,90].map(n => [n,n+' days']), days)}
+      ${versions.length > 1 ? select(label, 'revision', versions, revision) : ''}
+      <button class="secondary">Show report</button></form>`;
+  }
+  return {kind, days, form};
+}
+
+function completion({starts, complete}) {
+  if (!starts || complete > starts) return complete;
+  const pct = Math.round(100 * complete / starts);
+  return `<span class="completion">${complete} <small>${pct}%</small>
+    <progress aria-label="Share watching at least 90%" value="${complete}" max="${starts}"></progress></span>`;
+}
+
+const metric = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+function viewingMetrics(r) {
+  return metric('Measured starts', r.starts) + metric('Minutes watched', Math.round(r.seconds / 60))
+    + metric('Watched at least 90%', completion(r));
+}
+
+function clock(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  const pad = n => String(n).padStart(2, '0');
+  return (minutes >= 60 ? Math.floor(minutes / 60) + ':' + pad(minutes % 60) : minutes) + ':' + pad(seconds % 60);
+}
+
+function retentionChart(r, duration, scene) {
+  if (!r.starts || !duration) return '';
+  let largest = 0, selected = 0;
+  const interval = 15;
+  const end = clock(Math.round(duration));
+  const preview = scene
+    ? `<input type="hidden" name="rev" value="${h(scene.revision)}"><button class="secondary">Preview scene</button>`
+    : '';
+  const action = scene ? ` method="get" action="/setup/audience/${encodeURIComponent(scene.id)}"` : '';
+  const points = Array.from({ length: Math.ceil(duration / interval) }, (_, i) => {
+    const count = r.bins[i] || 0;
+    const drop = (r.bins[i - 1] || 0) - count;
+    if (drop > largest) { largest = drop; selected = i; }
+    const percent = Math.round(100 * count / r.starts);
+    const time = duration <= interval ? '0:00–' + end : clock(i * interval);
+    return { height: Math.min(100, percent), value: time + ' · ' + percent + '%' };
+  });
+  if (points.length === 1) {
+    return `<form class="retention-chart inline-actions"${action}>
+      <h4>Audience retention <span>${points[0].value} of starts</span></h4>
+      <input type="hidden" name="scene" value="0">${preview}
+    </form>`;
+  }
+  const readout = `<select name="scene" aria-label="Time in film and share of starts">${points.map(({value}, i) =>
+    `<option value="${i * interval}"${i === selected ? ' selected' : ''}>${value}</option>`).join('')}</select>`;
+  const chart = barChart({ label:'Audience retention by time in film', points, selected, interval, duration,
+    start:'0:00', end, readout });
+  return `<form class="retention-chart section-stack"${action}>
+    <h4>Audience retention <span>Share of starts</span></h4>
+    <div class="retention-grid">
+      <div class="retention-scale" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
+      ${chart}
+    </div>
+    ${largest || scene ? `<div class="section-head">
+      ${largest ? `<p class="hint">Largest drop of <strong>${Math.round(largest * 100 / r.starts)} percentage points</strong> at ${clock(selected * interval)}.</p>` : ''}
+      ${preview}
+    </div>` : ''}
+  </form>`;
+}
+
+function viewingReport(r, duration, scene, showAdmissions) {
+  return `${r.starts || r.failed || r.stalls || r.seconds || r.visits || r.admissions ? `<dl class="metric-strip">
+      ${viewingMetrics(r)}
+      ${showAdmissions ? metric('New-browser link visits', r.visits) + metric('Admitted screenings', r.admissions) : ''}</dl>
+      <section class="playback-quality"><h4>Playback quality</h4><dl class="fact-grid">${metric('Reported failures', r.failed)}${metric('Buffering events', r.stalls)}${metric('Average startup', r.starts ? (r.startup / 1000 / r.starts).toFixed(1) + ' sec' : '—')}</dl></section>` :
+      '<p class="empty-panel">No reportable viewing activity for this selection.</p>'}
+    ${retentionChart(r, duration, scene)}`;
+}
+
+export function audiencePage(store, owner, film, params) {
+  const {kind, days, form} = reportFilters(film.id, params, 'screener');
   const revisions = [...new Set([film.revision, ...store.audienceRevisions(owner, film.id)].filter(Boolean))];
-  const revision = revisions.includes(params.get('revision')) ? params.get('revision') : film.revision;
+  if (!revisions.length) return '<section class="section-stack"><h3>Audience</h3><p class="empty-panel">No film revision is available for audience reporting.</p></section>';
+  const revision = revisions.includes(params.get('revision')) ? params.get('revision') : revisions[0];
   const r = store.audienceReport(owner, film.id, revision, kind, days);
-  const options = (list, current) =>
-    list
-      .map(
-        ([k, v]) =>
-          '<option value="' + k + '"' + (k === current ? ' selected' : '') + '>' + h(v) + '</option>'
-      )
-      .join('');
+  const cuts = revisions.map(rev => [rev, rev === film.revision ? 'Current cut' : rev.slice(0,12)]);
   const duration =
     revision === film.revision
       ? kind === 'preview'
         ? film.previewSeconds
         : film.duration
       : 15 * (1 + Math.max(-1, ...Object.keys(r.bins).map(Number)));
-  let drop = 0,
-    dropTime = 0;
-  const bars = Array.from({ length: r.starts ? Math.ceil(duration / 15) : 0 }, (_, i) => {
-    const sec = i * 15,
-      pct = Math.round((100 * (r.bins[i] || 0)) / r.starts);
-    const change = ((r.bins[i - 1] || 0) - (r.bins[i] || 0)) / r.starts;
-    if (i && change > drop) {
-      drop = change;
-      dropTime = sec;
-    }
-    const time = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
-    if (revision !== film.revision) return '<tr><th>' + time + '</th><td>' + pct + '%</td></tr>';
-    return (
-      '<tr><th><a href="?scene=' +
-      sec +
-      '&amp;rev=' +
-      encodeURIComponent(film.revision) +
-      '">' +
-      Math.floor(sec / 60) +
-      ':' +
-      String(sec % 60).padStart(2, '0') +
-      '</a></th><td><meter min="0" max="100" value="' +
-      pct +
-      '"></meter> ' +
-      pct +
-      '%</td></tr>'
-    );
-  }).join('');
-  return (
-    '<a href="/setup/dashboard">Dashboard</a><h1>Audience · ' +
-    h(film.title) +
-    '</h1><form method="get"><label>Screening type <select name="kind">' +
-    options(
-      [
-        ['screener', 'Private screenings'],
-        ['preview', 'Previews'],
-        ['rent', 'Rentals'],
-        ['buy', 'Purchases']
-      ],
-      kind
-    ) +
-    '</select></label><label>Period <select name="days">' +
-    options(
-      [7, 30, 90].map((d) => [d, d + ' days']),
-      days
-    ) +
-    '</select></label><label>Film revision <select name="revision">' +
-    options(
-      revisions.map((rev) => [rev, rev === film.revision ? 'Current cut' : rev.slice(0, 12)]),
-      revision
-    ) +
-    '</select></label><button>Show report</button></form>' +
-    (kind === 'screener'
-      ? '<p>Private results appear for completed UTC days with at least ten verified recipients per cut.</p>'
-      : '') +
-    (kind === 'screener' && r.starts
-      ? '<p>' +
-        r.visits +
-        ' new-browser link visits · ' +
-        r.admissions +
-        ' admitted screenings on reportable days.</p>'
-      : '') +
-    '<p>' +
-    r.starts +
-    ' measured starts · ' +
-    Math.round(r.seconds / 60) +
-    ' minutes watched · ' +
-    r.complete +
-    ' watched at least 90%.</p><p>' +
-    r.failed +
-    ' reported failures · ' +
-    r.stalls +
-    ' buffering events' +
-    (r.starts ? ' · Average startup ' + (r.startup / 1000 / r.starts).toFixed(1) + ' seconds' : '') +
-    '.</p>' +
-    (bars
-      ? '<h2>Audience retention</h2>' +
-        (drop
-          ? '<p>Largest drop: ' +
-            Math.round(drop * 100) +
-            ' percentage points at ' +
-            Math.floor(dropTime / 60) +
-            ':' +
-            String(dropTime % 60).padStart(2, '0') +
-            '.</p>'
-          : '') +
-        '<table><tr><th>Time in film</th><th>Share of starts reaching this interval</th></tr>' +
-        bars +
-        '</table>'
-      : '<p>Audience detail is unavailable for this selection.</p>')
-  );
+  return `<section class="section-stack audience-report">
+    ${form('Film revision', cuts, revision)}
+    ${kind === 'screener' ? '<p class="hint">Private results include completed UTC days with at least ten verified recipients for this cut.</p>' : ''}
+    ${viewingReport(r, duration, revision === film.revision ? film : null, kind === 'screener')}
+  </section>`;
+}
+
+const number = new Intl.NumberFormat('en-US');
+
+// The bars compare counts with the leading title. Completion uses each title’s own starts.
+function titleRanking(rows, link) {
+  rows.sort((a, b) => b.count - a.count);
+  const peak = rows[0]?.count;
+  const labels = rows[0]?.report ? ['Starts', 'Avg. watch', 'Minutes watched', 'Watched ≥90%'] : ['Downloads'];
+  const compact = [labels[0], 'Avg. watch', 'Total min', 'Saw 90%+'];
+  return `<table class="title-ranking" aria-label="${labels[0]} by title">
+    <thead><tr><th scope="col">Title</th>${labels.map(name => `<th scope="col">${name}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(({member, count, report}) => {
+      const title = h(member.title);
+      const cells = [`<span class="rank-count">${peak && count !== null ? `<progress aria-hidden="true" max="${peak}" value="${count}"></progress>` : ''}
+        <strong>${count === null ? '—' : number.format(count)}</strong></span>`];
+      if (report) cells.push(count ? clock(Math.round(report.seconds / count)) : '—',
+        count === null ? '—' : number.format(Math.round(report.seconds / 60)), count ? completion(report) : '—');
+      return `<tr><th scope="row"><a href="${h(link(member))}">${title}</a></th>
+        ${cells.map((value, i) => `<td data-label="${compact[i]}">${value}</td>`).join('')}</tr>`;
+    }).join('')}</tbody>
+  </table>`;
 }
 
 export function programAudiencePage(store, owner, program, params) {
-  const edition = program.revision && store.programVersion(program.id, program.revision);
-  const kind = ['preview', 'rent', 'buy'].includes(params.get('kind')) ? params.get('kind') : 'rent';
-  const days = [7, 30, 90].includes(Number(params.get('days'))) ? Number(params.get('days')) : 30;
-  const heading = '<a href="/setup/dashboard">Dashboard</a><h1>Audience · ' + h(program.title) + '</h1>';
-  if (!edition) return heading + '<p>Publish an edition to begin measuring program screenings.</p>';
-  const options = (items, current) =>
-    items
-      .map(
-        ([value, label]) =>
-          '<option value="' + value + '"' + (value === current ? ' selected' : '') + '>' + label + '</option>'
-      )
-      .join('');
-  const form =
-    '<form method="get"><label>Screening type <select name="kind">' +
-    options(
-      [
-        ['preview', 'Preview'],
-        ['rent', 'Rental'],
-        ['buy', 'Purchase']
-      ],
-      kind
-    ) +
-    '</select></label><label>Period <select name="days">' +
-    options(
-      [7, 30, 90].map((n) => [n, n + ' days']),
-      days
-    ) +
-    '</select></label><button>Show report</button></form>';
-  const members = edition.lineup
-    .map((member) => {
-      const r = store.audienceReport(owner, program.id + '/' + member.id, program.revision, kind, days);
-      return (
-        '<tr><th>' +
-        h(member.title) +
-        '</th><td>' +
-        r.starts +
-        '</td><td>' +
-        Math.round(r.seconds / 60) +
-        '</td><td>' +
-        r.complete +
-        '</td></tr>'
-      );
-    })
-    .join('');
-  return (
-    heading +
-    form +
-    '<p>' +
-    store.programStarts(owner, program.id, program.revision, kind, days) +
-    ' measured program screenings for this edition. Moving between titles counts once.</p><table><tr><th>Title</th><th>Starts</th><th>Minutes watched</th><th>Watched 90%</th></tr>' +
-    members +
-    '</table>'
-  );
+  const privateVersions = store.screeningProgramVersions(owner, program.id);
+  const {kind, days, form} = reportFilters(program.id, params, privateVersions.length || !program.published ? 'screener' : 'paid', programKinds);
+  const privateReport = kind === 'screener';
+  const versions = privateReport ? privateVersions : store.publishedProgramVersions(owner, program.id);
+  const revision = (versions.find(v => v.revision === params.get('revision')) || versions[0])?.revision;
+  const edition = revision && (privateReport ? store.screeningProgramVersion(owner,program.id,revision) : store.programVersion(program.id,revision));
+  const lineup = kind === 'preview' ? edition?.lineup.filter(m => m.id === edition.previewId) : edition?.lineup;
+  const selected = lineup?.find(member => member.id === params.get('member'));
+  const reportFor = member => store.audienceReport(owner,program.id+'/'+member.id,revision,kind,days);
+  function reportUrl(member, type = kind, rev = revision) {
+    const query = new URLSearchParams({film:program.id, tab:'analytics', kind:type, days:String(days), revision:rev});
+    if (member) query.set('member', member.id);
+    return '/setup/dashboard?' + query + '#' + program.id;
+  }
+  const lineups = versions.map(v => {
+    const label = versions.length > 1 ? v.title + ' · ' + v.revision.slice(0,12)
+      : edition && v.title === program.title ? edition.lineup.length + ' titles' : v.title;
+    return [v.revision, label];
+  });
+  let results;
+  if (!edition) results = `<p class="empty-panel">${privateReport ? 'Create a screening link to measure viewing for a saved lineup.' : 'Publish an edition to measure public viewing.'}</p>`;
+  else if (selected) {
+    const report = reportFor(selected);
+    const film = store.film(owner, selected.id);
+    const current = film?.revision === selected.revision;
+    const duration = kind === 'preview' ? edition.previewSeconds : selected.duration ?? (current ? film.duration : undefined);
+    results = `<section class="section-stack"><a href="${h(reportUrl())}">All titles</a>
+      <h4>${h(selected.title)}</h4>${viewingReport(report, duration ?? 15 * (1 + Math.max(-1, ...Object.keys(report.bins).map(Number))), current ? film : null, false)}</section>`;
+  } else {
+    const rows = lineup.map(member => {
+      const report = reportFor(member);
+      const count = privateReport && !report.starts && !report.failed ? null : report.starts;
+      return {member, count, report};
+    });
+    const screenings = privateReport ? null : store.programStarts(owner,program.id,revision,kind,days);
+    const heading = kind === 'preview' ? 'Preview' : rows.some(row => row.count) ? 'Most watched' : 'Viewing by title';
+    results = `<div class="section-head">
+      <h4 data-field-help="Titles are ranked by measured starts. A screening can include several titles. Average watch time is per start. The last column shows the count and share of starts that reached 90% of the running time. Select a title to see retention and playback quality.">${heading}</h4>
+      ${screenings !== null ? `<span class="hint">${number.format(screenings)} program ${screenings === 1 ? 'screening' : 'screenings'}</span>` : ''}
+    </div>${titleRanking(rows, reportUrl)}`;
+  }
+  if (!selected) {
+    const paidRev = privateReport ? program.revision : revision;
+    const paid = privateReport ? paidRev && store.programVersion(program.id, paidRev) : edition;
+    if (paid?.prices?.buy != null) {
+      const downloads = store.programDownloads(owner,program.id,paidRev,days);
+      const rows = paid.lineup.map(member => ({member, count:downloads.get(member.id) || 0}));
+      const zip = downloads.get('') || 0;
+      results += `<section class="section-stack download-report">
+        <div class="section-head">
+          <h4 data-field-help="Counts full files served to buyers, including repeat downloads. Partial transfers are excluded. A program ZIP counts once and adds nothing to individual titles.">Downloads</h4>
+          <span class="hint">Purchases · ${privateReport ? 'Latest edition' : 'Selected edition'} · Last ${days} days</span>
+        </div>
+        ${rows.some(row => row.count) ? titleRanking(rows, member => reportUrl(member, 'buy', paidRev))
+          : '<p class="hint">No individual downloads recorded in this period.</p>'}
+        <p class="hint">Full program ZIPs <strong>${number.format(zip)}</strong></p>
+      </section>`;
+    }
+  }
+  return `<section class="section-stack audience-report">${form(privateReport ? 'Saved lineup' : 'Published edition', lineups, revision, selected)}${privateReport && edition ? '<p class="hint">Private results include completed UTC days with at least ten verified recipients per title. A dash indicates no reportable data.</p>' : ''}${results}</section>`;
 }

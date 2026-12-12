@@ -7,7 +7,7 @@ function fileSize(bytes) {
   return new Intl.NumberFormat(undefined, {maximumFractionDigits: 1}).format(bytes / (unit === 'GB' ? 1e9 : 1e6)) + ' ' + unit;
 }
 
-export function attachProgram(initial, prefix, onNavigate, onDownload) {
+export function attachProgram(initial, prefix, onNavigate, onDownload, posterFor) {
   const lineup = byId('program-lineup'), list = lineup.querySelector('ol');
   // Keep the player and offer together when a wide embed puts the lineup beside them.
   const screening = document.createElement('div');
@@ -15,7 +15,7 @@ export function attachProgram(initial, prefix, onNavigate, onDownload) {
   while (lineup.previousElementSibling) screening.prepend(lineup.previousElementSibling);
   lineup.before(screening);
   const previous = byId('previous-title'), next = byId('next-title');
-  const watching = byId('program-now'), summary = byId('program-summary');
+  const watching = byId('program-now');
   const zip = byId('download').querySelector('button');
   const show = new URLSearchParams(location.search).get('show');
   const fields = show === null ? infoFields : selectedFields(show);
@@ -23,7 +23,8 @@ export function attachProgram(initial, prefix, onNavigate, onDownload) {
   const versionBase = () => prefix + '/v/' + encodeURIComponent(program.revision);
   const titleBase = id => versionBase() + '/title/' + encodeURIComponent(id);
 
-  function render() {
+  function render(rebuildList = true) {
+    const summary = byId('program-summary');
     byId('film-title').textContent = program.title;
     const byline = byId('poster-byline');
     if (byline) {
@@ -31,7 +32,6 @@ export function attachProgram(initial, prefix, onNavigate, onDownload) {
       byline.hidden = !byline.textContent;
     }
     document.title = program.title + ' · Stream';
-    list.replaceChildren();
     const items = program.lineup;
     const films = items.filter(item => item.role === 'film').length;
     const total = items.reduce((value, item) => value + item.duration, 0);
@@ -40,10 +40,12 @@ export function attachProgram(initial, prefix, onNavigate, onDownload) {
     zip.textContent = 'Download program (.zip)' + (size ? ' · ' + size : '');
     summary.hidden = lineup.hidden = !items.length;
     summary.textContent = films + (films === 1 ? ' film' : ' films') + ' · ' + Math.ceil(total / 60) + ' min';
+    if (!rebuildList) return;
+    list.replaceChildren();
     for (const item of items) {
       const row = document.createElement('li');
       row.dataset.member = item.id;
-      const posterUrl = item.thumbnail ? titleBase(item.id) + '/thumbnail.jpg' : '';
+      const posterUrl = posterFor ? posterFor(item) : item.thumbnail ? titleBase(item.id) + '/thumbnail.jpg' : '';
       row.innerHTML = renderProgramEntry(item, fields, posterUrl);
       const still = row.querySelector('img');
       still?.addEventListener('error', () => still.remove(), {once:true});
@@ -102,6 +104,10 @@ export function attachProgram(initial, prefix, onNavigate, onDownload) {
   render();
   return {
     activate,
+    updatePoster(next, rebuildList) {
+      program = next;
+      render(rebuildList);
+    },
     advance: () => move(1, true),
     get revision() { return program.revision; },
     get id() { return current?.id; },

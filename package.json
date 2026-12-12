@@ -1,6 +1,6 @@
 {
   "name": "dustwave-stream",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -19,7 +19,8 @@
     "check:setup": "node scripts/check-setup-browser.js",
     "viewers": "node --env-file-if-exists=.env src/viewer-server.js",
     "check:viewer-checkout": "node scripts/check-viewer-checkout.js",
-    "check:edge": "node scripts/check-edge-workspace.js"
+    "check:edge": "node scripts/check-edge-workspace.js",
+    "check:quality": "node scripts/check-workspace-quality.js"
   },
   "dependencies": {
     "@dustwave/admin-shell": "file:shared/dust-wave-platform/packages/admin-shell",
@@ -34,8 +35,9 @@
     "yazl": "3.3.1"
   },
   "devDependencies": {
-    "miniflare": "5.20261023.2-beta",
+    "axe-core": "4.14.1",
+    "miniflare": "5.20261208.1",
     "playwright": "1.63.0",
-    "wrangler": "4.155.0"
+    "wrangler": "4.173.1"
   }
 }

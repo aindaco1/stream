@@ -44,7 +44,7 @@ export async function vimeoOAuth(code, redirect, env, fetchImpl = fetch) {
     !(result.scope || '').split(/\s+/).includes('video_files')
   )
     throw fail('Vimeo did not grant video-file access.');
-  return { account: result.user.uri, name: result.user.name, token: result.access_token };
+  return { account: result.user.uri, name: result.user.name, email: result.user.email || null, token: result.access_token };
 }
 function get(path, connection, fetchImpl) {
   return request(
@@ -57,6 +57,11 @@ function get(path, connection, fetchImpl) {
     },
     fetchImpl
   );
+}
+export async function vimeoProfile(connection, fetchImpl) {
+  const user = await get('/me?fields=uri,name,email', connection, fetchImpl);
+  if (user.uri !== connection.account) throw fail('Reconnect Vimeo to verify this account.');
+  return { name: user.name, email: user.email || null };
 }
 function info(video, account) {
   const id = /^\/videos\/(\d+)$/.exec(video.uri)?.[1];
@@ -167,7 +172,7 @@ export function vimeoRunner(
       credentials: (...args) => store.credentials(...args),
       uploadCredentials: (...args) => store.uploadCredentials(...args),
       upload: (...args) => store.upload(...args),
-      saveUpload: (o, d, s) => store.vimeoSavePart(o, d, lease, s),
+      saveUpload: (o, d, s) => store.vimeoSavePart(o, d, lease, s, Math.min(s.size, s.parts.length * UPLOAD_PART_BYTES)),
       finishUpload: (o, d, k) => store.vimeoFinishUpload(o, d, lease, k),
       clearUpload: (...args) => store.clearUpload(...args)
     };
@@ -255,7 +260,7 @@ export function vimeoRunner(
               extension: media.extension,
               info: { synopsis: item.description },
               rights: job.rights,
-              prices: { rent: 99, buy: null },
+              prices: { rent: null, buy: null },
               previewSeconds: 0,
               rentalHours: 48,
               vimeo: { id: item.id, version: item.version, original: item.original, folder: item.folder }

@@ -1,5 +1,5 @@
 import { stripeScript } from './stripe-script.js';
-import { currency, displayOfferPrices, rentalLength } from './offer-display.js';
+import { currency, displayOfferPrices, offerTerms, rentalLength } from './offer-display.js';
 
 const validToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 const kinds = ['rent', 'buy'];
@@ -221,10 +221,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
     byId('tip-choice').hidden = !available.length;
     if (coupon) coupon.closest('details').hidden = !available.length || !payment.hidden;
     displayOfferPrices(available, program, !payment.hidden);
-    const terms = [];
-    if (available.includes('rent')) terms.push('Rent for ' + rentalLength(hours) + ' from payment.');
-    if (available.includes('buy')) terms.push(program ? 'Buy to watch and download every title in one ZIP.' : 'Buy to watch and download.');
-    byId('terms').textContent = available.length ? (testMode ? 'Test checkout. ' : '') + terms.join(' ') + ' Applicable film tax is added at checkout.' : salesClosed && !unlocked ? 'Viewer payments have not opened yet.' : '';
+    byId('terms').textContent = offerTerms(available, program, hours, testMode, salesClosed && !unlocked);
   }
 
   function schedule() {

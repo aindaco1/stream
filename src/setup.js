@@ -1,12 +1,12 @@
+import { detailsUrl, filmTabUrl, screeningIssue } from './film-workspace.js';
 import { vimeoRunner } from './vimeo-import.js';
 import { vimeoWorkspace } from './vimeo-workspace.js';
-import { audiencePage, programAudiencePage } from './audience.js';
-import { createScreeningLink, screeningManager } from './screening-links.js';
+import { createScreeningLink } from './screening-links.js';
 import { privacyPage } from './privacy-policy.js';
 import { filmmakerHome } from './filmmaker-home.js';
 import { headerSessionPath } from './workspace-page.js';
 import { workspaceScripts } from './workspace-assets.js';
-import { filmmakerSettings, filmmakerDashboard, workspaceCsp as csp, dashboardCsp } from './filmmaker-pages.js';
+import { filmmakerSettings, filmmakerDashboard, workspaceCsp as csp, settingsCsp, dashboardCsp } from './filmmaker-pages.js';
 import { staticAsset } from './static-asset.js';
 import { accessPage, accessPath, handleAccess, headerSession, readSessionCookie, sessionCookie, signInPath, signUpPath } from './workspace-access.js';
 import { verifyTurnstile } from '@dustwave/worker-core/turnstile';
@@ -23,17 +23,18 @@ import { filmPrices, priceFromInput, maxPreviewSeconds, previewSeconds, savedPre
 import { createPublicFilms } from './public-films.js';
 import { createThumbnails, maxThumbnailBytes, ThumbnailError } from './thumbnails.js';
 import { safeVtt } from './media-compat.js';
-import { readSrt, subtitleInfo, subtitleEditor, maxSrtBytes } from './film-subtitles.js';
+import { readSrt, subtitleEdits, subtitleInfo, maxSrtBytes } from './film-subtitles.js';
+import { subtitleAnchor } from './subtitle-editor.js';
 import { createFilmUploads, FilmUploadError, UPLOAD_PART_BYTES } from './film-upload.js';
 import { centerFrame } from './thumbnail-frame.js';
 import { verifyUploadAccess } from './r2-write.js';
 import { checkR2Bucket, createR2Source } from './source.js';
-import { cloudflareReport } from './storage-billing.js';
+import { createReportingHandler, refreshDueReports, reportingPath, reportingCallback } from './cloudflare-reporting.js';
 import { guidedBucketForm, parseR2BucketUrl, R2SetupError } from './setup-r2.js';
 import { openRuntimeStore } from './runtime-store.js';
 import { bucketSelection, isBucketFileKey, listBucketVideos } from './bucket-videos.js';
 import { isProgramId, validRights } from './program-store.js';
-import { programRights, renderPrivateProgram, renderProgramEditor, submittedLineup } from './program-editor.js';
+import { programRights, renderPrivateProgram, submittedLineup } from './program-editor.js';
 import { closedSalesMonth, monthlySales, startMonthlySales } from './monthly-sales.js';
 import { monthlySalesCsv, monthlySalesPage } from './monthly-sales-view.js';
 import { newMexicoReport } from './nm-tax-report.js';
@@ -43,7 +44,7 @@ import { createStripeSetup, StripeSetupError } from './setup-stripe.js';
 import { creditProblem, escapeHtml, infoFields, posterChoice, selectedFields } from './film-embed.js';
 import { filmSection, renderBucketAccess, renderPlatformDashboard, watermarkLookupPage, renderStripeCountryForm, renderStripeReset, workspacePage } from './setup-view.js';
 
-const commonHeaders = { 'Content-Security-Policy': csp, 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex' };
+const commonHeaders = { 'Content-Security-Policy': csp, 'Referrer-Policy': 'strict-origin', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex' };
 const previewPattern = /^\/setup\/preview\/([fp]-[a-f0-9-]{36})(\/(?:clip\.mp4|(u-[a-f0-9-]{36})\.vtt))?$/;
 const callbackPattern = /^\/setup\/stripe\/(oauth|refresh|return)$/;
 const rightsVersion = 'film-distribution-v2';
@@ -147,6 +148,14 @@ export async function createSetup({
   const uploads = createFilmUploads(store, { fetchImpl: uploadFetch });
   const checkout = viewerCheckout ?? createViewerCheckout({store,env});
   const publications = createPublicFilms({ store, env, sourceFor });
+  const reporting = createReportingHandler({ store, env, fetchImpl: reportFetch });
+  // Hosted reports run in the scheduled Worker. Standalone workspaces use
+  // the same persisted schedule without needing a viewer process.
+  let checking;
+  const reportTimer = process.env.STREAM_STORE_TRANSPORT !== 'durable-object' && setInterval(() => {
+    checking ??= refreshDueReports(store, env, reportFetch)
+      .catch(() => console.error('Storage reporting will retry.')).finally(() => { checking = undefined; });
+  }, 60000).unref();
   const runImports=vimeoRunner(store,{fetchImpl:reportFetch,uploadFetch,sourceFor});
   const kickImports=()=>{void runImports().catch(()=>console.error('Vimeo transfer retry pending.'));};
   const busy = new Set();
@@ -186,13 +195,13 @@ export async function createSetup({
     const session = store.session(sessionId, audience);
     const provider = stripe ?? createStripeSetup({ env, origin });
     const display = (status = 200, feedback) => html(status, filmmakerSettings({
-      store, session, provider, salesTerritory: checkout.salesTerritory, path, searchParams, feedback
-    }));
+      store, session, env, provider, salesTerritory: checkout.salesTerritory, path, searchParams, feedback
+    }), { 'Content-Security-Policy': settingsCsp });
     if (method === 'POST' && req.headers.origin !== origin) return reject(403, 'Open the form in your Stream workspace.');
     const referenceHeaders = { 'Content-Security-Policy': csp + "; connect-src 'self'" };
     if (get && path === '/privacy') return html(200, privacyPage(), referenceHeaders);
     if (get && path === '/') return html(200, filmmakerHome(), { 'Content-Security-Policy': referenceHeaders['Content-Security-Policy'] + "; frame-src 'self'" });
-    if (get && path === basePath + '/faq') return html(200, workspacePage('FAQ', session?.csrf, renderFilmmakerFaq(mode, checkout.salesTerritory), { faq: true, admin }), referenceHeaders);
+    if (get && (path === '/faq' || path === basePath + '/faq')) return html(200, workspacePage('FAQ', path === '/faq' ? null : session?.csrf, renderFilmmakerFaq(mode, checkout.salesTerritory), { faq: true, admin, publicPath: path }), referenceHeaders);
     const edition = agreementModeForPath(path);
     if (get && edition) return html(200, workspacePage('Filmmaker agreement', session?.csrf, renderFilmmakerAgreement(edition), { reference: true }), referenceHeaders);
     const signup = accessPath(path) === signUpPath;
@@ -304,6 +313,7 @@ export async function createSetup({
     if (!session) {
       if (get && path === '/setup') return redirect('/setup/home');
       if (get && (path === '/setup/dashboard' || path === '/setup/settings' || path === '/setup/dashboard/new')) return redirect(signInPath);
+      if (get && path === reportingCallback) return redirect(signInPath, { 'Referrer-Policy': 'no-referrer' });
       if (get && callbackPattern.test(path)) return showAccess(401, 'Your Stream session has ended. Sign in again and continue from the Stripe card.', true);
       return reject(401, 'Sign in to your filmmaker workspace.');
     }
@@ -311,12 +321,13 @@ export async function createSetup({
     if (get && path === '/setup/settings') return display();
     const owner = session.owner;
     if (path==='/setup/vimeo' || path==='/setup/vimeo/callback') return vimeoWorkspace({store,owner,session,env,origin,req,params:searchParams,readForm,redirect,reject,
-      page:inner=>html(200,workspacePage('Import from Vimeo',session.csrf,'<a href="/setup/dashboard">Dashboard</a><h1>Import from Vimeo</h1>'+inner)),fetchImpl:reportFetch,kick:kickImports});
+      json:value=>send(200,'application/json; charset=utf-8',JSON.stringify(value),{...commonHeaders,'Cache-Control':'private, no-store'}),
+      page:inner=>html(200,workspacePage('Import from Vimeo',session.csrf,'<div class="import-workspace section-stack"><h1>Import from Vimeo</h1>'+inner+'</div>',{dashboard:true,vimeo:true}),{'Content-Security-Policy':csp + "; connect-src 'self'"}),fetchImpl:reportFetch,kick:kickImports});
     const audiencePath = /^\/setup\/audience\/([fp]-[a-f0-9-]{36})$/.exec(path);
     if (audiencePath && get) {
       if (audiencePath[1].startsWith('p-')) {
         const program=store.program(owner,audiencePath[1]);
-        return program ? html(200,workspacePage('Program audience',session.csrf,programAudiencePage(store,owner,program,searchParams))) : reject(404,'Program unavailable.');
+        return program ? redirect(filmTabUrl(program.id, 'analytics', searchParams)) : reject(404,'Program unavailable.');
       }
       const film=store.film(owner,audiencePath[1]);
       if (film && searchParams.has('scene')) {
@@ -329,38 +340,29 @@ export async function createSetup({
           return sendMp4(await media.scene(start),commonHeaders);
         } finally { media.close(); }
       }
-      return film ? html(200,workspacePage('Audience',session.csrf,audiencePage(store,owner,film,searchParams))) : reject(404,'Film unavailable.');
+      return film ? redirect(filmTabUrl(film.id, 'analytics', searchParams)) : reject(404,'Film unavailable.');
     }
-    const screenPath = /^\/setup\/screeners\/(f-[a-f0-9-]{36})$/.exec(path);
+    const screenPath = /^\/setup\/screeners\/([fp]-[a-f0-9-]{36})$/.exec(path);
     if (screenPath) {
-      const film=store.film(owner,screenPath[1]);
+      const film=isProgramId(screenPath[1]) ? store.program(owner,screenPath[1]) : store.film(owner,screenPath[1]);
       if (!film || film.programId) return reject(404,'Film unavailable.');
-      if (get) return html(200,workspacePage('Screening links',session.csrf,screeningManager(store,owner,film,session.csrf,viewerOrigin(env,origin))));
+      if (get) return redirect(filmTabUrl(film.id, 'screeners'));
       if (method!=='POST') return reject(405,'Use the screening form.');
       const form=await readForm(req);
       if (form.csrf!==session.csrf) return reject(403,'Reload the screening form.');
       if (form.action==='create') {
+        if (film.archived) return reject(409,'Restore this title before creating a screening link.');
+        if (isProgramId(film.id)) {
+          if (Number(form.version) !== film.version) return reject(409,'The lineup changed. Reload the program before creating a link.');
+          const issue = screeningIssue(store, owner, film);
+          if (issue) return reject(422, issue);
+        }
         try { await createScreeningLink(store,owner,film,form); } catch { return reject(422,'Check the screening settings and invited emails.'); }
       } else if (!store.manageScreener(owner,film.id,form.link,form.action,form.email||'')) return reject(409,'Screening link unavailable.');
-      return redirect(path);
+      return redirect(filmTabUrl(film.id, 'screeners'));
     }
-    if (path === '/setup/r2/billing') {
-      if (method !== 'POST') return reject(405,'Use Storage settings.');
-      const data = await readForm(req);
-      if (data.csrf !== session.csrf) return reject(403,'Reload Storage settings.');
-      const bucket = store.maker(owner).r2;
-      if (!bucket || bucket.accountId !== data.account) return reject(409,'The storage account changed.');
-      if (data.action === 'disconnect') {
-        store.clearProvider(owner,'cf-report',data.account);
-        store.clearProvider(owner,'cf-token',data.account);
-      } else {
-        const token = data.token?.trim() || store.providerData(owner,'cf-token',data.account);
-        if (!token || !/^[!-~]{8,256}$/.test(token)) return reject(422,'Enter an account reporting token.');
-        const report = await cloudflareReport(bucket,token,reportFetch);
-        store.saveProvider(owner,'cf-token',data.account,token);
-        store.saveProvider(owner,'cf-report',data.account,report);
-      }
-      return redirect('/setup/settings#storage');
+    if (path === reportingPath || path === reportingCallback) {
+      return reporting({ req, path, session, origin, params: searchParams, readForm, reject, redirect });
     }
     if (path === '/setup/coupons') {
       if (method !== 'POST') return reject(405,'Use the coupon form.');
@@ -375,40 +377,64 @@ export async function createSetup({
       return redirect('/setup/settings?section=coupons#coupons');
     }
     const step = (title, inner, options) => workspacePage(title, session.csrf, '<h1>' + escapeHtml(title) + '</h1>' + inner, options);
-    const draftLocation = draft => draft.programTarget ? '/setup/program/' + draft.programTarget.id : '/setup/dashboard#' + draft.id;
+    const draftLocation = draft => draft.programTarget ? detailsUrl(draft.programTarget.id) : '/setup/dashboard#' + draft.id;
     const newFilm = (status = 200, feedback = {}) => {
       const { r2, draft } = store.maker(owner);
       if (store.film(owner, draft.id)) return feedback.error ? dashboard(status, feedback.error) : redirect(draftLocation(draft));
       const message = feedback.error ? `<p class="feedback error" role="alert">${escapeHtml(feedback.error)}</p>` :
         feedback.notice ? `<p class="feedback" role="status">${escapeHtml(feedback.notice)}</p>` : '';
       const target = draft.programTarget;
-      const back = target ? '<a href="/setup/program/' + encodeURIComponent(target.id) + '">Back to program</a>' : '<a href="/setup/dashboard#films">Back to films</a>';
+      const back = target ? '<a href="' + escapeHtml(detailsUrl(target.id)) + '">Back to program</a>' : '<a href="/setup/dashboard#films">Back to films</a>';
       return html(status, step(target ? 'Add ' + target.role + ' video' : 'Add a film', message + '<section id="film" class="film-card">' + filmSection({
         r2: r2 ? { ...r2, status: 'ready' } : {}, draft, csrf: session.csrf,
         rights: { accepted: Boolean(draft.rights), statement: rightsStatement }
       }) + '</section><p>' + back + '</p>', { dashboard: true, filmUpload: true }),
-        { 'Content-Security-Policy': csp.replace("media-src 'self'", "media-src 'self' blob:") + "; connect-src 'self'" });
+        { 'Content-Security-Policy': csp.replace("media-src 'self'", "media-src 'self' blob:") + "; connect-src 'self'; frame-src 'self'" });
     };
-    const dashboard = (status = 200, error, selectionFilm) => {
+    const dashboard = (status = 200, error, selectionFilm, selectedTab) => {
       if (metricsOnly) return metrics(filmmakerDashboard({ store, session, metricsOnly: true }));
       const viewer = viewerOrigin(env, origin);
       const port = localPreviewPort(env);
       const previewOrigin = port && /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(origin) ? 'http://127.0.0.1:' + port : viewer;
       return html(status, filmmakerDashboard({ store, session, viewer, previewOrigin, searchParams,
-        error, selectionFilm, listedFilmIds: publications.listedFilmIds(owner) }), { 'Content-Security-Policy': dashboardCsp(previewOrigin) });
+        error, selectionFilm, tab: selectedTab ?? (['/setup/dashboard/settings', '/setup/film/prices'].includes(path) ? 'price' : searchParams.get('tab')), listedFilmIds: publications.listedFilmIds(owner) }), { 'Content-Security-Policy': dashboardCsp(previewOrigin) });
     };
+    const paymentIssue = id => dashboard(422, {
+      message: 'Connect Stripe and complete your account setup before publishing.',
+      href: '/setup/settings#payments', label: 'Review payments'
+    }, id, 'details');
     const subtitlePath = /^\/setup\/subtitles\/(f-[a-f0-9-]{36})$/.exec(path);
     if (subtitlePath) {
       const film = store.film(owner,subtitlePath[1]);
       if (!film) return reject(404,'Film unavailable.');
-      if (get) return html(200,workspacePage('Subtitles',session.csrf,subtitleEditor(film,session.csrf,store.subtitleList(owner,film.id,film.revision)),{dashboard:true}));
+      const subtitlesUrl = programId => {
+        const itemId = programId || film.programId || film.id;
+        return detailsUrl(itemId, {anchor: subtitleAnchor(film.id, programId || film.programId)});
+      };
+      if (get) return redirect(subtitlesUrl());
       if (method !== 'POST') return reject(405,'Use the subtitle form.');
+      if (film.archived) return reject(409,'Restore this film before editing subtitles.');
       const type = req.headers['content-type'] ?? '';
       if (!type.startsWith('multipart/form-data;')) return reject(415,'Use the subtitle upload form.');
       let data;
-      try { data = await new Response(await formBytes(req,maxSrtBytes+16384),{headers:{'Content-Type':type}}).formData(); }
-      catch (e) { return reject(e.statusCode ?? 400,'Choose an SRT file up to 512 KiB.'); }
+      try { data = await new Response(await formBytes(req,16 * maxSrtBytes + 65536),{headers:{'Content-Type':type}}).formData(); }
+      catch (e) { return reject(e.statusCode ?? 400, e.statusCode === 413 ? 'Save fewer SRT files at once (8 MiB per save).' : 'Choose an SRT file up to 512 KiB.'); }
       if (data.get('csrf') !== session.csrf) return reject(403,'Reload before editing subtitles.');
+      const programId = data.get('program');
+      if (programId) {
+        const parent = isProgramId(programId) && store.program(owner, programId);
+        if (!parent || parent.archived || !parent.members.some(member => member.filmId === film.id))
+          return reject(409,'The program lineup changed. Reload it before editing subtitles.');
+      }
+      if (data.get('action') === 'save-list') {
+        let edits;
+        try { edits = await subtitleEdits(data, film.duration); }
+        catch (error) { return reject(422, error.message); }
+        const tracks = store.saveSubtitleList(owner, film.id, data.get('revision'), edits);
+        if (!tracks) return reject(409, 'These subtitles changed. Reload before saving.');
+        if (req.headers.accept === 'application/json') return send(200, 'application/json', JSON.stringify({tracks}), commonHeaders);
+        return redirect(subtitlesUrl(programId));
+      }
       const id = data.get('track'), action = data.get('action');
       if (typeof id !== 'string' || !['save','remove'].includes(action) || (action === 'remove' && !id)) return reject(400,'Use the subtitle form.');
       let track;
@@ -421,19 +447,21 @@ export async function createSetup({
         } catch (e) { return reject(422,e.message); }
       }
       if (!store.saveSubtitle(owner,film.id,data.get('revision'),id,track)) return reject(409,'This film or subtitle changed. Reload before saving.');
-      return redirect(path);
+      return redirect(subtitlesUrl(programId));
     }
     const programPath = /^\/setup\/program\/(p-[a-f0-9-]{36})$/.exec(path);
     const program = programPath ? store.program(owner, programPath[1]) : null;
     if (programPath && !program) return reject(404, 'Program unavailable.');
-    const removedRole = searchParams.get('removed');
-    const programNotice = ['opening','closing'].includes(removedRole) ? 'Video removed from the draft. The original stays in your bucket.' :
-      searchParams.has('uploaded') ? 'Your video is ready. The program changed during upload. Choose the video under Opening or Closing.' :
-      searchParams.has('saved') ? 'Program draft saved.' : '';
-    const editProgram = (saved, status = 200, message) => html(status,
-      workspacePage(saved.title || 'Create program', session.csrf, renderProgramEditor(saved, store.programLibrary(owner, saved.id), session.csrf, message, programNotice),
-        { dashboard: true, programEditor: true }), { 'Content-Security-Policy': csp.replace("img-src 'self'", "img-src 'self' blob:") + "; connect-src 'self'" });
-    if (program && get) return editProgram(program);
+    const editProgram = (saved, status, message) => dashboard(status, message, saved.id, 'details');
+    if (program && get) {
+      const url = new URL(filmTabUrl(program.id, 'details'), origin);
+      for (const name of ['saved', 'uploaded', 'removed']) {
+        if (searchParams.has(name)) url.searchParams.set(name, searchParams.get(name));
+      }
+      const member = searchParams.get('subtitles');
+      if (program.members.some(item => item.filmId === member)) url.hash = 'subtitles-' + program.id + '-' + member;
+      return redirect(url.pathname + url.search + url.hash);
+    }
     const ownedItem = id => isProgramId(id) ? store.program(owner, id) : store.film(owner, id);
     const thumb = /^\/setup\/thumbnail\/([fp]-[a-f0-9-]{36})(?:\/(?:(source|poster)\.jpg|(settings)))?$/.exec(path);
     if (thumb) {
@@ -445,12 +473,13 @@ export async function createSetup({
             const image = thumb[2] === 'source' ? (await thumbnails.read(owner, film))?.data : await thumbnails.poster(owner, film);
             return image ? send(200, 'image/jpeg', image, commonHeaders) : reject(404, 'No thumbnail.');
           }
-          if (!thumb[3]) return redirect((isProgramId(film.id) ? '/setup/program/' + film.id : '/setup/dashboard') + '#thumbnail-' + film.id);
+          if (!thumb[3]) return redirect(detailsUrl(film.id, {anchor: 'thumbnail-' + film.id}));
           const saved = film.thumbnail ? await thumbnails.read(owner, film, 'HEAD') : null;
           if (film.thumbnail === 'pending') store.reconcileThumbnail(owner, film.id, saved?.version || '');
           return send(200, 'application/json', JSON.stringify({ frame: saved?.frame || centerFrame, version: saved?.version || '' }), commonHeaders);
         }
         if (method !== 'POST' || thumb[2] || thumb[3]) return reject(405, 'Use the thumbnail editor.');
+        if (film.archived) return reject(409, 'Restore this title before changing its thumbnail.');
         if (req.headers['x-stream-csrf'] !== session.csrf) return reject(403, 'Reload the editor before saving.');
         const intent = req.headers['x-thumbnail-action'];
         if (!['save', 'delete'].includes(intent) || req.headers['content-type'] !== 'application/octet-stream') return reject(400, 'Use the thumbnail editor.');
@@ -624,7 +653,7 @@ export async function createSetup({
     const filmAction = ['/setup/rights', '/setup/film', '/setup/next'].includes(path);
     if (busy.has(owner)) return (filmAction ? newFilm : display)(409, { error: 'A setup step is still running. Wait a moment and reload.' });
     busy.add(owner);
-    let editedFilm;
+    let editedFilm, savingProgramPrices = false;
     try {
       const data = callback ? {} : path === '/setup/dashboard/info'
         ? await readForm(req, 32768, ['creditRole', 'creditName']) : await readForm(req);
@@ -632,35 +661,77 @@ export async function createSetup({
       if (path === '/setup/program/create') {
         if (store.programLibrary(owner, null).length < 2) return dashboard(422, 'Save at least two films to create a program.');
         const created = store.createProgram(owner);
-        return redirect('/setup/program/' + created.id);
+        return redirect(filmTabUrl(created.id, 'details'));
+      }
+      if (program || path === '/setup/dashboard/publication') {
+        const item = program || store.film(owner, data.filmId || '');
+        if (!item || item.programId) return reject(404, 'Title unavailable.');
+        editedFilm = item.id;
+        const action = program ? data.action : data.visibility;
+        if (program && Number(data.version) !== program.version)
+          throw new SetupError('This program changed. Review the current draft before saving.', 409);
+        if (action === 'restore') {
+          if (!store.restoreTitle(owner, item.id)) throw new SetupError('This title is no longer archived.', 409);
+          return redirect(detailsUrl(item.id));
+        }
+        if (item.archived) throw new SetupError('Restore this title first.', 409);
+        const archive = action === 'archive';
+        if (archive || action === (program ? 'unpublish' : 'private')) {
+          const changed = program ? store.unpublishProgram(owner, item.id, { archive, version: program.version })
+            : store.setFilmPublication(owner, item.id, false, { archive });
+          if (!changed) throw new SetupError('This title changed. Reload the dashboard.', 409);
+          if (await checkout.closeWithdrawnSessions(owner, item.id))
+            throw new SetupError('This title is offline. Stream will retry closing unfinished checkouts with Stripe.', 503);
+          return redirect(detailsUrl(item.id));
+        }
+        if (!program) {
+          if (action !== 'public') throw new SetupError('Choose whether to publish this film.');
+          if (!item.title?.trim()) throw new SetupError('Enter a film title and save the film details before publishing.', 422);
+          if (!validRights(item.rights)) throw new SetupError('This film is missing distribution rights. Confirm your rights when adding the film.', 422);
+          const result = await provider.refresh(store.stripeContext(owner, mode));
+          if (result.status !== 'ready') return paymentIssue(item.id);
+          try {
+            await publications.publish(owner, item.id);
+          } catch {
+            return dashboard(422, {message:'Stream could not verify this film for publishing. Check access to the original file in R2.',
+              href:'/setup/settings#storage', label:'Review storage'}, item.id, 'details');
+          }
+          return redirect('/setup/dashboard#' + item.id);
+        }
       }
       if (program) {
         const version = Number(data.version);
-        if (version !== program.version) return editProgram(program, 409, 'This program changed. Review the current draft before saving.');
-        if (data.action === 'unpublish') {
-          store.unpublishProgram(owner, program.id);
-          if (await checkout.closeWithdrawnSessions(owner, program.id)) {
-            return dashboard(503, 'Your program is private. Stripe is still closing unfinished checkouts. Stream will retry automatically.', program.id);
-          }
-          return redirect('/setup/dashboard#' + program.id);
+        savingProgramPrices = data.action === 'save-prices';
+        if (savingProgramPrices) {
+          const previewId = program.previewFilmId || program.members.find(m => m.role === 'film')?.filmId;
+          const duration = previewId ? store.film(owner, previewId)?.duration : undefined;
+          const settings = settingsForm(data, {...program, duration});
+          store.saveProgram(owner, program.id, {...program, ...settings}, version);
+          return redirect(filmTabUrl(program.id, 'price'));
         }
         if (!['save','publish','preview','upload-opening','upload-closing','remove-opening','remove-closing'].includes(data.action)) throw new SetupError('Choose a program action.');
         const rights = data.rightsAccepted === 'yes' ? { version:'program-distribution-v1', statement: programRights, acceptedAt: new Date().toISOString() } : null;
         const removing = data.action.startsWith('remove-');
         const removedId = removing ? data[data.action.slice(7)] : undefined;
         const members = submittedLineup(data);
-        const settings = settingsForm(data, {screenerWatermark:program.screenerWatermark});
+        const settings = settingsForm(data, program);
         const removedPreview = removing && removedId && data.previewFilmId === removedId;
         if (removedPreview) {
           const first = members.find(member => member.role === 'film');
           settings.previewSeconds = savedPreviewSeconds(settings.previewSeconds, first && store.film(owner, first.filmId)?.duration);
         }
-        const saved = store.saveProgram(owner, program.id, { title:data.title || '', curator:data.curator, members,
+        const saved = store.saveProgram(owner, program.id, { title:data.title || '', curator:data.curator, posterTemplate:data.posterTemplate, members,
           ...settings, previewFilmId: removedPreview ? null : data.previewFilmId || null,
           rights:removing ? null : rights }, version);
         if (data.action === 'publish') {
+          if (!saved.title || saved.members.filter(member => member.role === 'film').length < 2 || !saved.rights)
+            throw new SetupError('Enter a program title, select at least two films and confirm your distribution rights before publishing.', 422);
+          if (!saved.prices.rent && !saved.prices.buy) return dashboard(422, {
+            message: 'Draft saved. Set a rental or purchase price before publishing this program.',
+            href: filmTabUrl(saved.id, 'price'), label: 'Set a price'
+          }, saved.id, 'details');
           const result = await provider.refresh(store.stripeContext(owner, mode));
-          if (result.status !== 'ready') throw new SetupError('Connect your Stripe account in Payments before publishing.', 422);
+          if (result.status !== 'ready') return paymentIssue(saved.id);
           await publications.publish(owner, saved.id);
           return redirect('/setup/dashboard#' + saved.id);
         }
@@ -679,7 +750,7 @@ export async function createSetup({
           store.saveDraft(owner, { ...draft, previewSeconds:0, prices:{ rent:null, buy:null }, programTarget:{ id:saved.id, role, version:saved.version } });
           return redirect('/setup/dashboard/new');
         }
-        return redirect('/setup/program/' + saved.id + (removing ? '?removed=' + data.action.slice(7) : '?saved=1'));
+        return redirect(detailsUrl(saved.id, removing ? {removed: data.action.slice(7)} : {saved: '1'}));
       }
       if (path === '/setup/sign-out') { store.signOut(sessionId); return redirect(signInPath, { 'Set-Cookie': cookie('', 0) }); }
       const { r2, draft } = store.maker(owner);
@@ -727,13 +798,20 @@ export async function createSetup({
           throw new SetupError(message, code);
         }
         store.saveBucket(owner, config, { select: !upgrade });
-        return redirect(upgrade && upgradeFilm ? (isProgramId(upgradeFilm) ? '/setup/program/' + upgradeFilm : '/setup/dashboard') + '#thumbnail-' + upgradeFilm : '/setup/settings#storage');
+        if (!upgrade && !store.providerData(owner, 'cf-report', accountId))
+          return redirect('/setup/settings?reporting=setup#reporting');
+        return redirect(upgrade && upgradeFilm ? detailsUrl(upgradeFilm, {anchor: 'thumbnail-' + upgradeFilm}) : '/setup/settings#storage');
       }
-      if (['/setup/film/prices', '/setup/dashboard/settings', '/setup/dashboard/publication', '/setup/dashboard/info'].includes(path)) {
+      if (['/setup/film/prices', '/setup/dashboard/settings', '/setup/dashboard/info'].includes(path)) {
         const saved = store.film(owner, data.filmId || '');
         if (!saved || saved.programId) throw new SetupError('Saved film unavailable.', 404);
         editedFilm = saved.id;
+        if (saved.archived) throw new SetupError('Restore this film before editing it.', 409);
         if (path === '/setup/dashboard/info') {
+          const title = data.title?.trim();
+          if (title !== undefined && (!title || title.length > 160 || /[\u0000-\u001f\u007f]/u.test(data.title))) {
+            throw new SetupError('Enter a film title of up to 160 characters on one line.', 422);
+          }
           const info = {};
           for (const { name, label, limit } of infoFields) {
             if (name === 'credits' && (data.creditRole || data.creditName)) {
@@ -756,32 +834,21 @@ export async function createSetup({
             }
             info[name] = value;
           }
-          store.setFilmInfo(owner, saved.id, info);
-          const query = new URLSearchParams({ film: saved.id, saved: 'details', poster: posterChoice(data.poster) });
-          for (const field of selectedFields(data.show || '')) query.append('include', field.name);
+          info.posterTemplate = posterChoice(data.posterTemplate ?? saved.info?.posterTemplate);
+          store.setFilmInfo(owner, saved.id, info, title);
+          const query = new URLSearchParams({ film: saved.id, saved: 'details' });
+          if (data.poster) query.set('poster', posterChoice(data.poster));
+          if (data.show !== undefined) {
+            const fields = selectedFields(data.show);
+            if (!fields.length) query.set('include', '');
+            for (const field of fields) query.append('include', field.name);
+          }
           return redirect('/setup/dashboard?' + query + '#info-' + saved.id);
         }
-        if (path === '/setup/dashboard/publication') {
-          if (data.visibility === 'private') {
-            store.setFilmPublication(owner, saved.id, false);
-            if (await checkout.closeWithdrawnSessions(owner,saved.id)) {
-              throw new SetupError('Your film is private. Stripe is still closing unfinished checkouts. Stream will retry automatically.',503);
-            }
-          }
-          else if (data.visibility === 'public') {
-            try {
-              const result = await provider.refresh(store.stripeContext(owner, mode));
-              if (result.status !== 'ready') throw new Error('Payments unavailable');
-              await publications.publish(owner, saved.id);
-            }
-            catch { throw new SetupError('Publishing requires a ready Stripe account, confirmed rights and access to the saved original in R2. Check your connections and try again.', 422); }
-          } else throw new SetupError('Choose whether to publish this film.');
-        } else {
-          const settings=settingsForm(data,saved);
-          if (saved.vimeo?.original===false && settings.prices.buy) throw new SetupError('This Vimeo viewing copy can stream only. Upload an original to offer downloads.',422);
-          store.setFilmSettings(owner,saved.id,settings);
-        }
-        return redirect('/setup/dashboard#' + saved.id);
+        const settings=settingsForm(data,saved);
+        if (saved.vimeo?.original===false && settings.prices.buy) throw new SetupError('This Vimeo viewing copy can stream only. Upload an original to offer downloads.',422);
+        store.setFilmSettings(owner,saved.id,settings);
+        return redirect(filmTabUrl(saved.id, 'price'));
       }
       if (!filmAction) return reject(404, 'Page unavailable.');
       if (data.draftId !== draft.id) throw new SetupError('This tab has an older draft. Reload the page to continue.', 409);
@@ -794,6 +861,12 @@ export async function createSetup({
         return redirect(draftLocation(draft));
       } else if (path === '/setup/rights') {
         if (data.rightsAccepted !== 'yes') throw new SetupError('Confirm your distribution rights before adding this film.');
+        if (!draft.programTarget) {
+          const title = (data.title ?? draft.title ?? '').trim();
+          if (title.length > 160 || /[\u0000-\u001f\u007f]/u.test(title)) throw new SetupError('Enter a film title of up to 160 characters.');
+          draft.title = title;
+          draft.info = { ...draft.info, posterTemplate: posterChoice(data.posterTemplate ?? draft.info?.posterTemplate) };
+        }
         draft.rights ??= { version: rightsVersion, statement: rightsStatement, acceptedAt: new Date().toISOString() };
         store.saveDraft(owner, draft);
       } else {
@@ -810,7 +883,8 @@ export async function createSetup({
         }
         // Previously saved drafts and older forms retain their rental default.
         const settings = settingsForm(data, draft);
-        store.saveDraft(owner, { ...draft, title, objectKey, ...settings });
+        const info = draft.programTarget ? undefined : { ...draft.info, posterTemplate: posterChoice(data.posterTemplate ?? draft.info?.posterTemplate) };
+        store.saveDraft(owner, { ...draft, title, objectKey, ...settings, ...(info && {info}) });
         if (saving) return newFilm(200, { notice: 'Draft saved. You can return to this film any time.' });
         let film;
         try { film = await inspect(owner, r2, objectKey, undefined, settings.previewSeconds); }
@@ -818,7 +892,7 @@ export async function createSetup({
           if (error instanceof SetupError) throw error;
           throw new SetupError('Stream could not read this film. Check bucket access and the supported video settings, or choose another video.', 422);
         }
-        store.saveFilm(owner, r2, { id: draft.id, title, objectKey, ...settings, rights: draft.rights, duration: film.duration, revision: film.revision, extension: film.extension, unsupportedSubtitles: film.unsupportedSubtitles }, draft.programTarget?.id, film.probe);
+        store.saveFilm(owner, r2, { id: draft.id, title, objectKey, ...settings, ...(info && {info}), rights: draft.rights, duration: film.duration, revision: film.revision, extension: film.extension, unsupportedSubtitles: film.unsupportedSubtitles }, draft.programTarget?.id, film.probe);
       }
       if (path === '/setup/film' && draft.programTarget) {
         const { id, role, version } = draft.programTarget;
@@ -833,12 +907,14 @@ export async function createSetup({
           store.saveProgram(owner, id, { ...target, members, rights:null,
             ...(replacesPreview && {previewFilmId:draft.id, previewSeconds:savedPreviewSeconds(target.previewSeconds, store.film(owner, draft.id).duration)}) }, version);
         }
-        if (target) return redirect('/setup/program/' + id + (target.version === version ? '?saved=1' : '?uploaded=1'));
+        if (target) return redirect(detailsUrl(id, target.version === version ? {saved: '1'} : {uploaded: '1'}));
       }
       return redirect(path === '/setup/film' ? '/setup/dashboard#' + draft.id : '/setup/dashboard/new');
     } catch (e) {
       if (program) {
         const expected = e instanceof SetupError || e.status === 422 || e.status === 409;
+        if (savingProgramPrices) return dashboard(expected ? (e.statusCode || e.status) : 503,
+          expected ? e.message : 'The program prices could not be saved. Try again.', program.id, 'price');
         return editProgram(store.program(owner, program.id), expected ? (e.statusCode || e.status) : 503,
           expected ? e.message : 'Stream could not verify this program. Check the original files and payment connection, then try again.');
       }
@@ -849,5 +925,10 @@ export async function createSetup({
       return show(503, { error: 'This step could not finish. Your completed steps are saved. Try again.' });
     } finally { busy.delete(owner); }
   }
-  return { handle, store, close: () => store.close() };
+  return { handle, store, posterPlayback: {mode, payable: Boolean(checkout.configured || mode === 'live'),
+    checkout: {salesTerritory: checkout.salesTerritory}, recovery: Boolean(from)}, close() {
+      clearInterval(reportTimer);
+      if (checking) checking.finally(() => store.close());
+      else store.close();
+    } };
 }

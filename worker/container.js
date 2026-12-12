@@ -40,6 +40,7 @@ export class StreamRuntime extends DurableObject {
     await container.interceptOutboundHttp('192.0.2.1:80',this.ctx.exports.StoreBridge({props:{}}));
     if (!container.running) {
       const allowed = ['STREAM_STORE_TOKEN','STREAM_MAINTENANCE_SECRET','STREAM_RENTAL_SECRET','STREAM_RECOVERY_FROM',
+        'CLOUDFLARE_OAUTH_CLIENT_ID','CLOUDFLARE_OAUTH_CLIENT_SECRET',
         'VIMEO_CLIENT_ID','VIMEO_CLIENT_SECRET','RESEND_API_KEY','STREAM_TURNSTILE_SITE_KEY','STREAM_TURNSTILE_SECRET_KEY','STREAM_SALES_TERRITORIES','STREAM_NM_MANUAL_TAX',
         'STRIPE_CONNECT_SECRET_KEY','STRIPE_CONNECT_PUBLISHABLE_KEY','STRIPE_CONNECT_WEBHOOK_SECRET',
         'STRIPE_PLATFORM_WEBHOOK_SECRET','STRIPE_CONNECT_CLIENT_ID'];
@@ -151,8 +152,15 @@ export default {
       status:503,headers:{'Cache-Control':'no-store','Retry-After':'30'}
     }); }
   },
-  async scheduled(event,env) {
-    const result = await env.STREAM_STORE.getByName('pilot-live').call('needsMaintenance',[]);
+  async scheduled(event,env,ctx) {
+    const store = env.STREAM_STORE.getByName('pilot-live');
+    // Keep API reads independent of payment work and the media container.
+    ctx.waitUntil((async () => {
+      for (let batch = 0; batch < 10; batch++) {
+        if (!await store.refreshStorageReports()) break;
+      }
+    })());
+    const result = await store.call('needsMaintenance',[]);
     if (result.error) throw Error('Stream could not check for pending payment work.');
     if (result.value) await env.STREAM_RUNTIME.getByName('pilot-origin').reconcile();
   }

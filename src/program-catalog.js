@@ -53,6 +53,7 @@ export function programCatalog({
       version: p.version,
       snapshot: {
         title: p.title,
+        ...(p.posterTemplate && {posterTemplate:p.posterTemplate}),
         ...(p.curator && {curator:p.curator}),
         prices: p.prices,
         rentalHours: p.rentalHours,
@@ -108,6 +109,7 @@ export function programCatalog({
       title,
       owner,
       type: 'program',
+      ...(snapshot.posterTemplate && {posterTemplate:snapshot.posterTemplate}),
       ...(snapshot.curator && {curator:snapshot.curator}),
       revision,
       account,

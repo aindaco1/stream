@@ -5,7 +5,10 @@ body[data-poster]:not(.paying) {
   --sans: Arial, Helvetica, sans-serif;
   --display: Impact, Haettenschweiler, "Arial Black", "Helvetica Neue", Arial, sans-serif;
   --gutter: clamp(1rem, 4.6vw, 1.75rem);
-  margin: 0; min-height: 100dvh; color: var(--ink); background: var(--paper);
+  color: var(--ink); background: var(--paper);
+}
+body[data-poster]:not(.paying) {
+  margin: 0; min-height: 100dvh;
 }
 body[data-poster=broadside]:not(.paying) {
   --paper: #faf9f4; --ink: #171713; --muted: #52524a; --rule: #a6a59b;

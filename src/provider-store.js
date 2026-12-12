@@ -9,7 +9,7 @@ export function providerStore(db, key) {
       const iv = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', key, iv);
       cipher.setAAD(Buffer.from(JSON.stringify([owner, service, account])));
-      const body = Buffer.concat([cipher.update(JSON.stringify(data)), cipher.final()]);
+      const body = Buffer.concat([cipher.update(Buffer.from(JSON.stringify(data))), cipher.final()]);
       db.prepare('INSERT OR REPLACE INTO provider_state VALUES(?,?,?,?)').run(
         owner,
         service,

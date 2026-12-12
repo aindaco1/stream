@@ -1,5 +1,7 @@
 # Live viewer payments
 
+**0.2.0 release note.** A private screening consumes a screening allowance and creates no Stripe order, coupon use, payout or revenue. A fully discounted public checkout still creates a completed order. Program starts, member plays, file deliveries and ZIP deliveries are independent of the sales ledger. Use the operator reconciliation report for settlement and the [release checklist](release-evidence/v0.2.0.md) for cutover.
+
 Use a separate live ledger, credential vault and playback signing secret. The application rejects a sandbox ledger in live mode and does not carry over sandbox sellers, orders or viewer access. Set the viewer origin to `https://watch.streamyourfilm.com`. The operator’s Stripe secret stays on the server.
 
 ## Open sales

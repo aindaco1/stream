@@ -1,7 +1,7 @@
 import { observeAudience } from './audience.js';
 const video = document.querySelector('video');
 const progress = new URL('progress', location.href);
-const resumeKey = 'stream-screen-resume';
+const resumeKey = 'stream-screen-resume' + (video.dataset.member ? '-' + video.dataset.member : '');
 let saved;
 try {
   const previous = JSON.parse(localStorage.getItem(resumeKey));
@@ -41,14 +41,25 @@ observeAudience(
       })
     }).catch(() => {});
     if (ended) {
+      if (video.dataset.next) {
+        location.assign(video.dataset.next);
+        return;
+      }
       video.controls = false;
-      document.querySelector('[role=status]').innerHTML =
-        'Screening complete. <a href="./">Return to screening</a>';
+      const back = document.createElement('a');
+      back.href = video.dataset.home;
+      back.textContent = 'Return to screening';
+      document.querySelector('[role=status]').replaceChildren('Screening complete. ', back);
     }
   },
   () => video.dataset.session,
   checkpoint
 );
+function playbackUnavailable() {
+  document.querySelector('[role=status]').textContent =
+    'Playback unavailable. Reopen the screening link to check access.';
+}
+video.addEventListener('error', playbackUnavailable);
 const playlist =
   'index.m3u8' + (video.dataset.subtitle ? '?subtitle=' + encodeURIComponent(video.dataset.subtitle) : '');
 if (video.canPlayType('application/vnd.apple.mpegurl')) video.src = playlist;
@@ -57,9 +68,7 @@ else if (window.Hls?.isSupported()) {
   player.loadSource(playlist);
   player.attachMedia(video);
   player.on(window.Hls.Events.ERROR, (_, event) => {
-    if (event.fatal)
-      document.querySelector('[role=status]').textContent =
-        'Playback unavailable. Reopen the screening link to check access.';
+    if (event.fatal) playbackUnavailable();
   });
 } else
   document.querySelector('[role=status]').textContent = 'Open this screening in a browser with HLS playback.';
