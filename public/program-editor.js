@@ -110,11 +110,12 @@ for (const form of document.querySelectorAll('.program-editor')) {
   warning.className = 'feedback error';
   warning.id = form.id + '-warning';
   warning.setAttribute('role', 'alert');
-  let invalid;
+  let invalid, priorDescription;
   function clearWarning() {
     if (!invalid) return;
     invalid.removeAttribute('aria-invalid');
-    invalid.removeAttribute('aria-errormessage');
+    if (priorDescription) invalid.setAttribute('aria-describedby', priorDescription);
+    else invalid.removeAttribute('aria-describedby');
     warning.remove();
     emptyOrder.hidden = Boolean(chosen().length);
     invalid = null;
@@ -137,7 +138,9 @@ for (const form of document.querySelectorAll('.program-editor')) {
       if (field === library) field.tabIndex = -1;
       invalid = field;
       field.setAttribute('aria-invalid', 'true');
-      field.setAttribute('aria-errormessage', warning.id);
+      // Read the correction on focus even in readers that only count aria-errormessage references.
+      priorDescription = field.getAttribute('aria-describedby');
+      field.setAttribute('aria-describedby', warning.id);
       warning.textContent = message;
       if (field.closest('.program-films')) {
         emptyOrder.hidden = true;
