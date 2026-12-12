@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import axe from 'axe-core';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import { makeServer } from '../src/server.js';
 import { createScreeningLink } from '../src/screening-links.js';
 import { createSetup } from '../src/setup.js';
@@ -47,7 +47,9 @@ try {
     for (const tab of ['details','price','screeners','analytics'])
       privateRoutes.push(dashboard+'?film='+id+'&tab='+tab+'#'+id);
   }
-  browser = await chromium.launch({channel:process.env.STREAM_BROWSER_CHANNEL || 'chromium'});
+  const engine = {chromium, firefox, webkit}[process.env.STREAM_BROWSER_ENGINE || 'chromium'];
+  const next = engine === webkit && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  browser = await engine.launch(engine === chromium ? {channel:process.env.STREAM_BROWSER_CHANNEL || 'chromium'} : {});
   const issues = new Set();
   const layouts = [[320,740,'light'],[768,700,'dark'],[1280,800,'dark']];
   for(const [width,height,colorScheme] of layouts) {
@@ -65,7 +67,7 @@ try {
         assert.equal(await page.getByRole('button',{name:'Remove access for guest@example.test to Festival'}).count(),1);
       }
       if (path === '/' || path === dashboard) {
-        await page.keyboard.press('Tab');
+        await page.keyboard.press(next);
         assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('href')),'#main');
         await page.keyboard.press('Enter');
         assert.equal(await page.evaluate(()=>document.activeElement.id),'main');
@@ -81,8 +83,12 @@ try {
       }
       if (tab === 'details') {
         const help = page.locator('details[open] button.info-button:visible').first();
-        await page.keyboard.press('Tab');
-        await help.focus({timeout:3000});
+        // Reach the first help control through the tab order, including macOS WebKit link navigation.
+        await page.locator('details[open] > summary').first().focus({timeout:3000});
+        for (let step=0; step<40; step++) {
+          await page.keyboard.press(next);
+          if (await help.evaluate(el=>el === document.activeElement)) break;
+        }
         assert.equal(await help.getAttribute('aria-expanded'),'true');
         const rect = await page.locator('.info-tooltip:visible').boundingBox({timeout:3000});
         assert.ok(rect.x >= 0 && rect.x + rect.width <= width && rect.y >= 0 && rect.y + rect.height <= height);

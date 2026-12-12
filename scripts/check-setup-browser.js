@@ -1562,14 +1562,18 @@ try {
         await filmRow.frameLocator('.poster-preview').locator('#film-title').filter({ hasText: renamed }).waitFor();
         assert.equal(await filmRow.locator('summary .film-title').textContent(), original);
         await template.selectOption('marquee');
-        await filmRow.getByRole('button', { name: 'Save film details' }).click();
+        // Wait for the saved dashboard title before testing persistence across a reload.
+        await saveDetails.click();
+        await filmRow.locator('summary .film-title').filter({hasText:renamed}).waitFor();
+        await page.waitForLoadState('load');
         await page.reload();
         assert.equal(await title.inputValue(), renamed);
         assert.equal(await filmRow.locator('summary .film-title').textContent(), renamed);
         await title.fill(original);
         assert.equal(await template.inputValue(), 'marquee');
         await template.selectOption('broadside');
-        await filmRow.getByRole('button', { name: 'Save film details' }).click();
+        await saveDetails.click();
+        await filmRow.locator('summary .film-title').filter({hasText:original}).waitFor();
         await uploadSdh(page);
         assert.ok(await filmRow.getByText('Subtitles saved.', {exact:true}).isVisible());
         await openSection(page,'coupons');
