@@ -1160,13 +1160,17 @@ async function checkProgramEditor(page) {
   await page.getByRole('button', {name:'Confirm rights and continue'}).click();
   await page.getByRole('link', {name:'Back to program'}).click();
   await form.getByRole('button', {name:'Add a new opening video'}).click();
-  await page.getByLabel('Video title').fill('Meet the director');
-  await page.getByLabel('Video file').setInputFiles({name:'opening.mp4',mimeType:'video/mp4',buffer:await readFile(fixture)});
-  await page.getByRole('button', {name:'Add video to program'}).click();
-  try { await form.waitFor(); } catch (error) {
-    const status = await page.locator('[data-upload-status], [role=alert]').allTextContents();
-    throw Error(error.message + ' Upload status: ' + status.join(' '));
+  async function uploadOpening(title, name) {
+    await page.getByLabel('Video title').fill(title);
+    await page.getByLabel('Video file').setInputFiles({name, mimeType:'video/mp4', buffer:await readFile(fixture)});
+    await page.getByRole('button', {name:'Add video to program'}).click();
+    // This step includes a multipart upload and media inspection before navigation.
+    try { await form.waitFor({ timeout: 30_000 }); } catch (error) {
+      const status = await page.locator('[data-upload-status], [role=alert]').allTextContents();
+      throw Error(error.message + ' Upload status: ' + status.join(' '));
+    }
   }
+  await uploadOpening('Meet the director', 'opening.mp4');
   assert.equal(await form.locator('select[name=opening] option:checked').textContent(), 'Meet the director');
   assert.deepEqual(await form.locator('[data-slot]').evaluateAll(slots => slots.map(slot => slot.dataset.slot)), ['opening','films','closing']);
   const intro = await form.locator('select[name=opening]').inputValue();
@@ -1300,10 +1304,7 @@ async function checkProgramEditor(page) {
   await form.getByRole('button',{name:'Replace opening video'}).click();
   await page.locator('[name=rightsAccepted]').check();
   await page.getByRole('button',{name:'Confirm rights and continue'}).click();
-  await page.getByLabel('Video title').fill('Replacement introduction');
-  await page.getByLabel('Video file').setInputFiles({name:'replacement.mp4',mimeType:'video/mp4',buffer:await readFile(fixture)});
-  await page.getByRole('button',{name:'Add video to program'}).click();
-  await form.waitFor();
+  await uploadOpening('Replacement introduction', 'replacement.mp4');
   assert.equal(await form.getByLabel('Preview video').locator('option:checked').textContent(), 'Replacement introduction');
   assert.equal(await form.getByLabel('Opening video',{exact:true}).locator('option').filter({hasText:'Meet the director'}).count(),0);
   await form.getByRole('button',{name:'Remove opening'}).click();
@@ -1822,10 +1823,13 @@ try {
         await page.getByLabel('Rental duration (hours)').fill('12');
         const filmId = privatePath.split('/').pop();
         const savedDashboard = origin + '/setup/dashboard?film=' + filmId + '&tab=price#' + filmId;
+        // The form redirects back to the current URL. Wait for the new document
+        // before reloading, otherwise the reload can race the save.
         await Promise.all([
-          page.waitForURL(savedDashboard, { waitUntil: 'load' }),
-          page.getByRole('button', { name: 'Save prices' }).click()
+          page.waitForEvent('framenavigated', frame => frame === page.mainFrame() && frame.url() === savedDashboard),
+          editor.getByRole('button', { name: 'Save prices' }).click()
         ]);
+        await page.waitForLoadState('load');
         await page.reload();
         assert.equal(await editor.getByLabel('Free preview (seconds)').inputValue(), '0');
         assert.equal(await editor.getByLabel('Rental duration (hours)').inputValue(), '12');
