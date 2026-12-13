@@ -58,7 +58,7 @@
           <p id="order-tax" aria-live="polite" aria-atomic="true"></p>
           <button id="change-location" class="text-action" type="button" hidden>Change viewing location</button>
         </header>
-        <div id="payment-feedback"></div>
+        <div id="payment-feedback">{{demoConfirm}}</div>
         <form id="viewing-location" hidden>
           <fieldset>
             <legend>Where will you watch?</legend>
@@ -90,7 +90,7 @@
       <div class="payment-action">
         <button type="submit" form="viewing-location" id="continue-to-payment" hidden>Continue to payment</button>
         <button type="submit" form="card-form" id="confirm-payment" disabled>Pay</button>
-        <p class="payment-credit">Stream · All sales are final · Payments by Stripe</p>
+        <p class="payment-credit">{{paymentCredit}}</p>
       </div>
     </section>
     <section id="ownership" aria-label="Your purchase" hidden>

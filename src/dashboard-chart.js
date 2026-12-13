@@ -26,3 +26,10 @@ export function barChart({ label, points, selected, start, end, interval = 1, du
     <div class="chart-dates"><span>${h(start)}</span>${readout || '<strong>' + current + '</strong>'}<span>${h(end)}</span></div>
   </div>`;
 }
+
+// Illustrative 15-second intervals, using the same controls as the filmmaker dashboard.
+const sample = [100,98,96,94,94,93,92,89,87,87,86,83,82,81,80,80,79,78,77,62,60,59,56,56,55,54,53,53,52,50,49,49,48,48,48,46,45,44,41];
+export const sampleRetention = (selected = 19) => barChart({
+  label: 'Sample audience retention by time in film', start: '0:00', end: '9:39', selected, interval: 15, duration: 579,
+  points: sample.map((height, i) => ({ height, value: Math.floor(i / 4) + ':' + String(i % 4 * 15).padStart(2, '0') + ' · ' + height + '%' }))
+});

@@ -3,8 +3,11 @@ import test from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
+import { createBrowserKey, signBrowserChallenge } from '@dustwave/worker-core/browser-proof';
 import { createSetup } from '../src/setup.js';
+import { openSetupStore } from '../src/setup-store.js';
 import { renderSettingsPage } from '../src/setup-view.js';
 import { makeServer } from '../src/server.js';
 import { createPublicFilms } from '../src/public-films.js';
@@ -14,8 +17,55 @@ import { vimeoRunner } from '../src/vimeo-import.js';
 import { cloudflareReport, periodEstimate, storageEstimate } from '../src/storage-billing.js';
 import { refreshDueReports } from '../src/cloudflare-reporting.js';
 import { filmUploadBucket } from './fixtures/film-upload-r2.js';
+import { createScreeningLink } from '../src/screening-links.js';
+import { sampleScreening } from './fixtures/screening-progress.js';
 
 const sourceFile = new URL('../public/market-street-excerpt.mp4', import.meta.url);
+const screeningCookie = response => response.headers.get('set-cookie').split(';')[0];
+// Act like one enrolled browser, reading credentials only from verified pages.
+// Raw fetch remains available for cookie-only and malformed request checks.
+async function screeningClient(base) {
+  const { publicKey, privateKey } = await createBrowserKey();
+  const starts = new Map();
+  const media = new Map();
+  const headers = Cookie => ({ Origin: new URL(base).origin, Cookie });
+  const submit = (url, cookie, body) => fetch(url, {method:'POST', headers:headers(cookie), body, redirect:'manual'});
+  async function page(path, cookie, follow = false) {
+    const url = base + path;
+    const landing = await fetch(url, {headers:headers(cookie), redirect:'manual'});
+    const challenge = /name="challenge" value="([^"]+)"/.exec(await landing.clone().text())?.[1];
+    if (!challenge) return landing;
+    const signature = await signBrowserChallenge(privateKey, challenge);
+    const result = await submit(url, cookie, new URLSearchParams({challenge, signature}));
+    if (follow && result.status === 303) return page(new URL(result.headers.get('location'), url).href.slice(base.length), cookie);
+    const content = await result.clone().text();
+    const start = /name="startKey" value="([^"]+)"/.exec(content)?.[1];
+    if (start) starts.set(cookie, start);
+    const directory = /data-media="([^"]+)"/.exec(content)?.[1];
+    if (directory) media.set(cookie, directory);
+    return result;
+  }
+  return {
+    publicKey,
+    sign: challenge => signBrowserChallenge(privateKey, challenge),
+    async get(path, cookie, follow) {
+      if (!path || path.endsWith('/')) return page(path, cookie, follow);
+      const directory = path.slice(0, path.lastIndexOf('/') + 1);
+      if (!media.has(cookie)) await page(directory, cookie);
+      return fetch(base + directory + (media.get(cookie) || '') + path.slice(directory.length), {headers:headers(cookie)});
+    },
+    async post(action, fields, cookie = '') {
+      const body = new URLSearchParams(fields);
+      if (['unlock','invite','verify'].includes(action)) body.set('publicKey', publicKey);
+      if (action === 'start') {
+        if (!starts.has(cookie)) await page('', cookie);
+        body.set('startKey', starts.get(cookie) || '');
+      }
+      return submit(base + action, cookie, body);
+    }
+  };
+}
+
 const bucket = {
   accountId: 'a'.repeat(32),
   bucket: 'library',
@@ -49,6 +99,109 @@ async function fixture(t, extra = {}) {
   });
   return { setup, store, owner, origin, listen, session, cookieId };
 }
+test('a filmmaker can upload directly when Vimeo authorization is unavailable', async t => {
+  const { origin, cookieId } = await fixture(t);
+  const headers = {cookie: 'stream_setup=' + cookieId};
+  const page = await fetch(origin + '/setup/vimeo', { headers });
+  assert.equal(page.status, 200);
+  const text = await page.text();
+  assert.match(text, /download your film from Vimeo/);
+  assert.match(text, /href="\/setup\/dashboard\/new">Add a film/);
+  assert.doesNotMatch(text, /Connect your Vimeo account|>Connect Vimeo<|\b(pilot|beta)\b/i);
+  assert.equal((await fetch(origin + '/setup/dashboard/new', { headers })).status, 200);
+});
+
+test('screening links created before watermarks remain playable and unmarked', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'screening-upgrade-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const old = openSetupStore(directory);
+  const owner = 'Press', id = 'f-' + randomUUID();
+  old.signIn(old.invite(owner));
+  old.saveBucket(owner, bucket);
+  const sourceFor = () => createFileSource(sourceFile);
+  const cut = await openFilm(sourceFor(), { previewSeconds: 0 });
+  const { revision, duration } = cut;
+  cut.close();
+  old.saveFilm(owner, bucket, { id, title: 'Film', revision, duration, objectKey: 'film.mp4', rights });
+  const invited = old.createScreener(owner, id, revision, { label: 'Jury', emails: ['guest@example.test'], password: null,
+    deadline: Date.now() + 7 * 86400000, allowance: null, individual: true });
+  const code = old.screeningChallenge(invited, 'browser', 'guest@example.test');
+  old.verifyScreeningDevice(invited, 'browser', code);
+  old.admitScreening(invited, 'browser');
+  const admission = old.screeningAccess(invited, 'browser').session;
+  old.createScreener(owner, id, revision, { label: 'Press', emails: [], password: null,
+    deadline: Date.now() + 86400000, allowance: null, individual: false });
+  const [{token}] = old.screeningLinks(owner, id);
+  old.close();
+  const db = new DatabaseSync(join(directory, 'setup.sqlite'));
+  const tomorrow = Date.now() + 86400000;
+  db.prepare('UPDATE screening_devices SET verifiedUntil=?,admittedUntil=? WHERE link=?').run(tomorrow,tomorrow,invited);
+  db.exec(`ALTER TABLE screening_links DROP COLUMN watermark;
+    ALTER TABLE screening_devices DROP COLUMN sharing;
+    ALTER TABLE screening_devices DROP COLUMN counted;
+    ALTER TABLE screening_versions DROP COLUMN duration;
+    DROP TABLE screening_progress;`);
+  db.close();
+  const store = openSetupStore(directory);
+  t.after(() => store.close());
+  const link = store.screeningLink(token);
+  assert.equal(link.watermark, 0);
+  assert.ok(store.verifyScreeningDevice(link.id, 'device', ''));
+  assert.ok(store.admitScreening(link.id, 'device'));
+  assert.equal(store.screeningAccess(link.id, 'device').sharing, false);
+  assert.equal(store.screeningAccess(link.id, 'device').watermarkCode, undefined);
+  assert.equal(store.screenerVersion(owner, id, revision).duration, null);
+  const catalog = createPublicFilms({store, sourceFor, env:{}});
+  const media = await catalog.openScreener(owner, id, revision);
+  media.close();
+  assert.equal(store.screenerVersion(owner, id, revision).duration, duration);
+  store.admitScreening(invited, 'browser');
+  const resumed = store.screeningAccess(invited, 'browser');
+  assert.ok(resumed.renewCookie);
+  t.mock.method(Date, 'now', () => tomorrow + 1);
+  assert.equal(store.screeningAccess(invited, 'browser').session, admission);
+  assert.equal(resumed.sharing, false, 'a pre-upgrade session keeps its original terms');
+  store.finishScreening(invited, 'browser', resumed.session);
+  assert.ok(store.admitScreening(invited, 'browser'));
+  assert.equal(store.screeningAccess(invited, 'browser').sharing, true);
+});
+async function resumeInBrowser(page, link, url) {
+  const video = page.locator('video');
+  const paused = await video.evaluate(el => {
+    el.pause();
+    return { position: el.currentTime, session: el.dataset.session };
+  });
+  const [cookie] = await page.context().cookies(url);
+  assert.ok(Math.abs(cookie.expires * 1000 - link.deadline) < 2000);
+  // A second profile with the full cookie jar lacks the non-exportable key.
+  const copy = await page.context().browser().newContext();
+  try {
+    await copy.addCookies(await page.context().cookies());
+    const other = await copy.newPage();
+    await other.goto(url);
+    await other.getByRole('alert').waitFor({timeout:5000});
+    assert.equal(await other.locator('video, [name=startKey], [name=deletionKey]').count(), 0);
+  } finally {
+    await copy.close();
+  }
+  await page.goto('about:blank');
+  await page.clock.setFixedTime(new Date(Date.now() + 2 * 86400000));
+  await page.goto(url);
+  async function checkResume() {
+    assert.equal(await video.getAttribute('data-session'), paused.session);
+    const resumed = await video.evaluate(async el => {
+      await el.play();
+      el.pause();
+      return el.currentTime;
+    });
+    assert.ok(Math.abs(resumed - paused.position) < 0.5, `resumed at ${resumed} instead of ${paused.position}`);
+  }
+  await checkResume();
+  const reload = await page.reload();
+  assert.equal(reload.request().method(), 'GET', 'reload fetches a fresh challenge');
+  await checkResume();
+}
+
 test('unpublished screener plays an encrypted fixture, charges one admission and stops delivery on revocation', async (t) => {
   const { store, owner, origin, listen, session, cookieId } = await fixture(t, {
     sourceFor: () => createFileSource(sourceFile)
@@ -79,12 +232,16 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
     });
   assert.equal((await submit({ action:'create', label:'Review', scope:'unknown', days:7 })).status, 422);
   assert.equal((await submit({ action:'create', label:'Review', scope:'person', days:7 })).status, 422);
+  assert.equal((await submit({ action:'create', label:'Review', watermark:'custom', days:7 })).status, 422);
+  for (const emails of [',,', 'valid@example.test, bad', Array.from({length:101},(_,i)=>'person'+i+'@example.test').join(' ')])
+    assert.equal((await submit({ action:'create', label:'Review', emails, days:7 })).status, 422);
   assert.deepEqual(store.screeningLinks(owner, id), []);
   assert.equal(
     (await submit({ action: 'create', label: 'Press', password: 'film pass', days: 7, limit: 1 })).status,
     303
   );
   const [link] = store.screeningLinks(owner, id);
+  assert.equal(link.watermarkCode, undefined);
   assert.equal(store.filmPublication(id), undefined, 'private screening does not publish the film');
   assert.ok(store.setFilmPublication(owner, id, false, { archive: true }));
   assert.equal((await submit({ action: 'create', label: 'New', days: 7 })).status, 409);
@@ -101,29 +258,62 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
   assert.equal(land.headers.get('x-robots-tag'), 'noindex');
   assert.match(land.headers.get('cache-control'), /no-store/);
   assert.doesNotMatch(await land.text(), /Festival cut/);
-  const device = land.headers.get('set-cookie').split(';')[0];
-  const post = (name, fields = {}) =>
-    fetch(url + name, {
-      method: 'POST',
-      headers: { Origin: viewer, Cookie: device },
-      body: new URLSearchParams(fields),
-      redirect: 'manual'
-    });
+  let device = screeningCookie(land);
+  const client = await screeningClient(url);
+  const post = (name, fields = {}) => client.post(name, fields, device);
   assert.equal((await fetch(url + 'index.m3u8', { headers: { Cookie: device } })).status, 410);
   assert.equal((await post('unlock', [['password','film pass'],['password','wrong']])).status, 400);
   assert.equal((await fetch(url + 'unlock', {method:'POST', headers:{Origin:viewer, Cookie:device},
     body:'password=film+pass'})).status, 415);
   assert.equal((await post('unlock', { password: 'wrong' })).status, 403);
-  assert.equal((await post('unlock', { password: 'film pass' })).status, 303);
+  const unlocked = await post('unlock', { password: 'film pass' });
+  assert.equal(unlocked.status, 303);
+  device = screeningCookie(unlocked);
+  assert.notEqual(device, screeningCookie(land));
+  const headers = {Cookie:device, Origin:viewer};
+  const landing = async () => {
+    const html = await (await fetch(url, {headers})).text();
+    assert.doesNotMatch(html, /Festival cut|startKey|data-session|data-media|deletionKey/);
+    return /name="challenge" value="([^"]+)"/.exec(html)[1];
+  };
+  const attempt = fields => fetch(url, {method:'POST', headers, body:new URLSearchParams(fields)});
+  const challenge = await landing();
+  const another = await screeningClient(url);
+  assert.equal((await attempt({challenge, signature:await another.sign(challenge)})).status, 403);
+  const proof = {challenge, signature:await client.sign(challenge)};
+  assert.equal((await attempt(proof)).status, 200);
+  assert.equal((await attempt(proof)).status, 403, 'a proof can only be used once');
+  const expired = await landing();
+  const signature = await client.sign(expired);
+  const now = Date.now();
+  const clock = t.mock.method(Date, 'now', () => now + 121000);
+  try { assert.equal((await attempt({challenge:expired, signature})).status,403); }
+  finally { clock.mock.restore(); }
+  const start = await fetch(url + 'start', {method:'POST', headers, body:new URLSearchParams(), redirect:'manual'});
+  assert.equal(start.status, 403);
+  assert.doesNotMatch(await (await client.get('', device)).text(), /watermark/i);
   assert.deepEqual(
     await Promise.all([post('start'), post('start')]).then((xs) => xs.map((x) => x.status)),
     [303, 303]
   );
-  assert.match(await (await fetch(url, { headers: { Cookie: device } })).text(), /Festival cut/);
+  assert.match(await (await client.get('', device)).text(), /Festival cut/);
   assert.ok(store.restoreTitle(owner, id));
   assert.equal(store.setFilmInfo(owner, id, {}, 'Festival premiere'), true);
-  assert.match(await (await fetch(url, { headers: { Cookie: device } })).text(), /Festival premiere/);
-  const media = (name) => fetch(url + name, { headers: { Cookie: device } });
+  assert.match(await (await client.get('', device)).text(), /Festival premiere/);
+  const media = name => client.get(name, device);
+  // A valid password and a new key can open the link, but cannot take over
+  // another browser’s single admission, even when it supplies that cookie.
+  const otherGrant = await another.post('unlock', {password:'film pass'}, device);
+  assert.equal(otherGrant.status,303);
+  const otherCookie = screeningCookie(otherGrant);
+  assert.equal((await another.post('start', {}, otherCookie)).status,403);
+  assert.equal((await another.get('key', otherCookie)).status,410);
+  const edited = device.slice(0, -1) + (device.endsWith('a') ? 'b' : 'a');
+  await landing();
+  for (const Cookie of [device, screeningCookie(land), edited, device + '; ' + edited]) {
+    for (const path of ['index.m3u8','key','0.ts'])
+      assert.equal((await fetch(url + path, {headers:{Cookie}})).status,410);
+  }
   assert.match(await (await media('index.m3u8')).text(), /#EXT-X-KEY/);
   assert.equal((await (await media('key')).arrayBuffer()).byteLength, 16);
   assert.ok((await (await media('0.ts')).arrayBuffer()).byteLength > 188);
@@ -132,16 +322,32 @@ test('unpublished screener plays an encrypted fixture, charges one admission and
     const browser = await chromium.launch({ channel: process.env.STREAM_BROWSER_CHANNEL || 'chromium' });
     try {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-      await submit({ action: 'create', label: 'Browser screening', password: 'second pass', days: 7, limit: 1 });
+      await submit({ action: 'create', label: 'Browser screening', password: 'second pass', days: 7, limit: 1, watermark: 'on' });
       const separate = store.screeningLinks(owner, id).find((entry) => entry.label === 'Browser screening');
+      const admin = await browser.newPage();
+      admin.setDefaultTimeout(8000);
+      await admin.context().addCookies([{name:'stream_setup',value:cookieId,url:origin}]);
+      await admin.goto(origin+'/setup/dashboard?tab=screeners&film='+id+'#'+id);
+      const card = admin.getByRole('article',{name:'Browser screening'});
+      const figures = card.locator('.metric-strip dd');
+      assert.deepEqual(await figures.allTextContents(),['0','0','0','—']);
       await page.goto(viewer + '/s/' + separate.token + '/');
       await page.getByLabel('Password').fill('second pass');
       await page.getByRole('button', { name: 'Open screening' }).click();
+      await page.getByText(/A watermark will appear/).waitFor();
       await page.getByRole('button', { name: 'Play film' }).click();
       await page.locator('video').evaluate((el) => el.play());
-      await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0.25);
+      await page.waitForFunction(() => document.querySelector('video')?.currentTime > 1.1);
       assert.ok(await page.locator('video').evaluate((el) => el.clientWidth <= innerWidth));
+      const report = page.waitForResponse('**/progress');
       await page.locator('video').evaluate((el) => el.pause());
+      assert.equal((await report).status(),204);
+      await resumeInBrowser(page, separate, page.url());
+      await admin.bringToFront();
+      await admin.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await card.getByText(/\d+ sec/).waitFor();
+      assert.deepEqual((await figures.allTextContents()).slice(0,3),['1','1','1']);
+      assert.equal(await card.locator('[data-guest-progress]').count(),0);
     } finally {
       await browser.close();
     }
@@ -173,31 +379,45 @@ test('a private program link plays the saved lineup under one admission', async 
   const workspace = await (await fetch(manager, {headers:{Cookie:cookie}})).text();
   assert.match(workspace, /<h3>Create screening link<\/h3>/);
   assert.doesNotMatch(workspace, /<(?:summary|h[1-6])>Screening links<|<summary>Create screening link</i);
-  assert.equal((await submit({action:'create', label:'Selection jury', days:3, limit:1, password:'jury pass', version:program.version})).status, 303);
+  assert.equal((await submit({action:'create', label:'Selection jury', days:3, limit:1, password:'jury pass', watermark:'on', version:program.version})).status, 303);
   const [link] = store.screeningLinks(owner, program.id);
+  assert.match(link.watermarkCode, /^S[A-Z0-9]{7}$/);
+  assert.ok((await (await fetch(manager, {headers:{Cookie:cookie}})).text()).includes(link.watermarkCode));
   const updated = store.saveProgram(owner, program.id, {...program, title:'Changed lineup', members:[members[2],members[1]]}, program.version);
   assert.equal((await submit({action:'create', label:'Old form', days:3, version:program.version})).status, 409);
   assert.ok(store.setFilmPublication(owner, members[1].filmId, false, { archive: true }));
   assert.equal((await submit({action:'create', label:'Archived member', days:3, version:updated.version})).status, 422);
   assert.match(await (await fetch(manager, {headers:{Cookie:cookie}})).text(), /Restore or remove archived films/);
   const catalog = createPublicFilms({store, sourceFor, env:{}});
-  const server = await makeServer(null, {catalog, screenerStore:store});
+  const marks = [];
+  const openScreener = async (...args) => {
+    const film = await catalog.openScreener(...args);
+    return { ...film, segment(index, options) {
+      marks.push(options.watermark);
+      return film.segment(index, options);
+    }};
+  };
+  const server = await makeServer(null, {catalog: {...catalog, openScreener}, screenerStore:store});
   const viewer = await listen(server);
   t.after(() => new Promise(resolve => server.close(resolve)));
   const url = viewer + '/s/' + link.token + '/';
   async function openDevice() {
     const landing = await fetch(url);
     assert.doesNotMatch(await landing.text(), /Jury lineup|First feature|Welcome/);
-    const device = landing.headers.get('set-cookie').split(';')[0];
-    const get = path => fetch(url + path, {headers:{Cookie:device}, redirect:'manual'});
-    const post = (path, fields = {}) => fetch(url + path, {method:'POST', headers:{Cookie:device, Origin:viewer},
-      body:new URLSearchParams(fields), redirect:'manual'});
+    let device = screeningCookie(landing);
+    const client = await screeningClient(url);
+    const get = path => client.get(path, device);
+    const post = async (path, fields = {}) => {
+      const response = await client.post(path, fields, device);
+      if (response.headers.has('set-cookie')) device = screeningCookie(response);
+      return response;
+    };
     return {get, post};
   }
   const {get, post} = await openDevice();
   assert.equal((await get('item/0/key')).status, 410);
   assert.equal((await post('unlock', {password:'jury pass'})).status, 303);
-  assert.match(await (await get('')).text(), /Jury lineup/);
+  assert.match(await (await get('')).text(), /Jury lineup.*Everyone using this link sees the same code/);
   assert.equal((await get('item/1/index.m3u8')).status, 410);
   assert.equal((await post('start')).status, 303);
   assert.equal((await get('')).headers.get('location'), new URL('item/0/', url).pathname);
@@ -218,9 +438,11 @@ test('a private program link plays the saved lineup under one admission', async 
     assert.match(await (await get(path + 'index.m3u8')).text(), /#EXT-X-KEY/);
     keys.push(Buffer.from(await (await get(path + 'key')).arrayBuffer()).toString('hex'));
     assert.ok((await (await get(path + '0.ts')).arrayBuffer()).byteLength > 188);
+    assert.equal((await post(path + 'finish', {session:'stale'})).status, 410);
     assert.equal((await post(path + 'progress', {session:admission, ended:'1', report:'{}'})).status, 204);
   }
   assert.equal(new Set(keys).size, titles.length);
+  assert.deepEqual(marks, titles.map(() => link.watermarkCode));
   assert.match(await (await get('')).text(), /0 screenings remaining/);
   assert.equal((await get('item/0/key')).status, 410);
   const analytics = await (await fetch(origin + '/setup/dashboard?tab=analytics&kind=screener&film=' + program.id, {headers:{Cookie:cookie}})).text();
@@ -238,6 +460,15 @@ test('a private program link plays the saved lineup under one admission', async 
     const browser = await chromium.launch({channel:process.env.STREAM_BROWSER_CHANNEL || 'chromium'});
     try {
       const page = await browser.newPage({viewport:{width:390, height:844}});
+      const blocked = [];
+      await page.route('**/audience.js', route => {
+        blocked.push('script');
+        return route.abort('blockedbyclient');
+      }, {times:3}); // Both members and the first resume. The reload tests blocked reports.
+      await page.context().route('**/progress', route => {
+        blocked.push('report');
+        return route.abort('blockedbyclient');
+      });
       await page.goto(viewer + '/s/' + newLink.token + '/');
       await page.getByRole('button', {name:'Open screening'}).click();
       await page.getByRole('button', {name:'Play program'}).click();
@@ -247,9 +478,23 @@ test('a private program link plays the saved lineup under one admission', async 
       await page.waitForFunction(() => document.querySelector('video').currentTime > 0.25);
       await video.evaluate(el => { el.currentTime = el.duration - 0.4; });
       await page.getByText('2 of 2 · First feature', {exact:true}).waitFor();
-      await page.goto(viewer + '/s/' + newLink.token + '/');
+      await video.evaluate(el => el.play());
+      await page.waitForFunction(() => document.querySelector('video').currentTime > 1.1);
+      await resumeInBrowser(page, newLink, viewer + '/s/' + newLink.token + '/');
       assert.match(page.url(), /\/item\/1\/$/);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await video.evaluate(el => el.play());
+      await page.waitForFunction(() => document.querySelector('video').currentTime > 0.25);
+      const finish = page.waitForRequest('**/finish');
+      await video.evaluate(el => { el.currentTime = el.duration - 0.4; });
+      assert.deepEqual([...new URLSearchParams((await finish).postData()).keys()], ['session']);
+      await page.getByRole('link', {name:'Return to screening'}).click();
+      await page.getByText(/0 screenings remaining/).waitFor();
+      assert.equal(blocked[0], 'script');
+      assert.ok(blocked.includes('report'));
+      const current = store.screeningLinks(owner,program.id).find(row => row.id === newLink.id);
+      assert.equal(current.aggregate.admissions,1);
+      assert.equal(current.aggregate.starts,0);
     } finally {
       await browser.close();
     }
@@ -257,6 +502,137 @@ test('a private program link plays the saved lineup under one admission', async 
   assert.equal((await submit({action:'revoke', link:link.id})).status, 303);
   assert.equal((await get('')).status, 410);
 });
+test('open and password links report only their own aggregate activity for films and saved programs', async t => {
+  const {store, owner, origin, listen, session, cookieId} = await fixture(t);
+  const films = ['North', 'South'].map(title => {
+    const film = {id:'f-'+randomUUID(),title,objectKey:title+'.mp4',duration:100,revision:'cut',rights};
+    store.saveFilm(owner,bucket,film);
+    return film;
+  });
+  const resume = [];
+  const draft = store.createProgram(owner);
+  const program = store.saveProgram(owner,draft.id,{...draft, title:'Compass', rights,
+    members:films.map(f => ({role:'film',filmId:f.id}))},draft.version);
+  const server = await makeServer(null,{screenerStore:store});
+  const viewer = await listen(server);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  for (const entry of [films[0], program]) {
+    const links = () => store.screeningLinks(owner,entry.id);
+    const first = [];
+    for (const password of ['', 'shared']) {
+      const id = await createScreeningLink(store,owner,entry,{label:'Open house',days:60,password});
+      const [link] = links();
+      assert.equal(link.id,id);
+      const url = viewer+'/s/'+link.token+'/';
+      const landing = await fetch(url);
+      const headers = {Cookie:screeningCookie(landing), Origin:viewer};
+      const client = await screeningClient(url);
+      const post = (action, fields = {}) => client.post(action, fields, headers.Cookie);
+      if (password) assert.equal((await post('unlock',{password:'incorrect'})).status,403);
+      const unlocked = await post('unlock',{password});
+      assert.equal(unlocked.status,303);
+      headers.Cookie = screeningCookie(unlocked);
+      const notice = await (await client.get('',headers.Cookie)).text();
+      assert.match(notice,/viewing totals/);
+      assert.doesNotMatch(notice,/Delete my progress|name="email"/);
+      assert.equal((await post('start')).status,303);
+      assert.equal((await post('start')).status,303);
+      const device = headers.Cookie.split('=')[1];
+      const access = store.screeningAccess(id,device,true);
+      assert.equal(access.deletionKey,undefined);
+      const group = () => links().find(row => row.id === id).aggregate;
+      assert.equal(group().visits,1);
+      assert.equal(group().admissions,1);
+      assert.equal(group().starts,0);
+      const report = (seq,covered,extra={}) => JSON.stringify({seq,duration:100,seconds:covered,covered,
+        bins:[0],failed:false,startup:250,stalls:0,...extra});
+      const send = (data,i=0) => post(entry.members ? 'item/'+i+'/progress':'progress',{session:access.session,report:data});
+      await send(report(1,0,{startup:null,failed:true}));
+      await send(report(2,50,{duration:60}));
+      assert.equal(group().starts,0);
+      await send(report(3,24));
+      await send(report(4,93));
+      await send(report(4,95));
+      await send(report(2,100));
+      await send(report(5,20));
+      await send(report(6,96));
+      if (entry.members) await send(report(1,30),1);
+      const current = group();
+      assert.equal(current.starts,1);
+      assert.equal(current.seconds,entry.members ? 126 : 96);
+      assert.deepEqual(current.films.map(f=>f.complete),entry.members ? [1,0] : [1]);
+      assert.deepEqual(links()[0].guests,[]);
+      assert.deepEqual(store.screeningLinks('Someone else',entry.id),[]);
+      const response = await fetch(origin+'/setup/dashboard?tab=screeners&film='+entry.id,
+        {headers:{Cookie:'stream_setup='+cookieId,'X-Stream-Analytics':session.csrf}});
+      const html = await response.text();
+      assert.match(html,/data-group-progress=.*Link visits.*Starts.*100%/s);
+      assert.doesNotMatch(html,/\/s\/|data-guest-progress|@/);
+      assert.ok(!html.includes(id) && !html.includes(access.session));
+      first.push(current);
+      resume.push(async () => {
+        assert.equal((await post('start')).status,303);
+        assert.equal(store.screeningAccess(id,device).session,access.session);
+        assert.equal((await send(report(7,99))).status,204);
+        if (entry.members) await send(report(2,91),1);
+        const updated = group();
+        assert.equal(updated.admissions,1);
+        assert.equal(updated.starts,1);
+        assert.equal(updated.seconds,entry.members ? 190 : 99);
+        assert.deepEqual(updated.films.map(f=>f.complete),entry.members ? [1,1] : [1]);
+      });
+      assert.deepEqual(links().at(-1).aggregate,first[0]);
+    }
+    const [link] = links();
+    const key = entry.members ? entry.id+'/'+films[0].id : entry.id;
+    const stats = store.audienceReport(owner,key,link.revision,'screener',30);
+    assert.equal(stats.starts,2);
+    assert.equal(stats.seconds,192);
+    assert.equal(stats.complete,2);
+    assert.deepEqual(stats.bins,{});
+    if (!entry.members) assert.equal(stats.visits,2);
+  }
+  const future = Date.now()+9*86400000;
+  t.mock.method(Date,'now',()=>future);
+  store.pruneScreeningDevices();
+  store.pruneAudience();
+  assert.equal(store.audienceReport(owner,films[0].id,'cut','screener',30).starts,2);
+  assert.equal(store.audienceReport(owner,films[0].id,'cut','screener',7).starts,0);
+  assert.equal(store.screeningLinks(owner,program.id)[0].aggregate.starts,1);
+  for (const play of resume) await play();
+  const resumed = store.audienceReport(owner,films[0].id,'cut','screener',30);
+  assert.equal(resumed.starts,2);
+  assert.equal(resumed.seconds,198);
+  assert.equal(resumed.complete,2);
+});
+
+test('open starts unlock retention separately and never release a small invited group', async t => {
+  const {store,owner} = await fixture(t);
+  const film = {id:'f-'+randomUUID(),title:'Dawn',revision:'cut',duration:100,rights};
+  store.saveFilm(owner,bucket,film);
+  const link = await createScreeningLink(store,owner,film,{label:'Community',days:30});
+  const stats = () => store.audienceReport(owner,film.id,film.revision,'screener',30);
+  const raw = JSON.stringify({seq:1,duration:100,seconds:5,covered:5,bins:[0],stalls:0,failed:false,startup:80});
+  store.recordAudience(owner,film.id,film.revision,'screener',randomUUID(),raw,'invited');
+  for (let i=1; i<=10; i++) {
+    const device = randomUUID();
+    store.verifyScreeningDevice(link,device,'');
+    store.admitScreening(link,device);
+    const {session} = store.screeningAccess(link,device);
+    store.recordAudience(owner,film.id,film.revision,'screener',session,raw,null,
+      {link,device,film:film.id,revision:film.revision});
+    assert.equal(stats().starts,i);
+    assert.deepEqual(stats().bins,i===10 ? {0:10} : {});
+  }
+  const now = Date.now();
+  t.mock.method(Date,'now',()=>now+86400000);
+  assert.equal(stats().starts,10);
+  t.mock.method(Date,'now',()=>now+10*86400000);
+  store.pruneAudience();
+  assert.equal(stats().starts,10);
+  assert.deepEqual(stats().bins,{0:10});
+});
+
 test('verified recipients get separate allowances and revoking one preserves others', async (t) => {
   const { store, owner } = await fixture(t);
   const id = 'f-' + randomUUID();
@@ -267,8 +643,14 @@ test('verified recipients get separate allowances and revoking one preserves oth
     deadline: Date.now() + 86400000,
     allowance: 1,
     individual: true,
+    watermark: true,
     password: null
   });
+  const [card] = store.screeningLinks(owner, id);
+  assert.equal(card.guests[1].granted, false);
+  assert.equal(card.watermarkCode, undefined);
+  assert.equal(new Set(card.guests.map(g => g.watermarkCode)).size, 2);
+  assert.deepEqual(store.screeningLinks('someone else', id), []);
   for (const [device, email] of [
     ['one', 'a@example.com'],
     ['two', 'b@example.com']
@@ -279,10 +661,155 @@ test('verified recipients get separate allowances and revoking one preserves oth
     assert.equal(store.verifyScreeningDevice(link, device, code), true);
     assert.equal(store.admitScreening(link, device), true);
     assert.equal(store.screeningAccess(link, device).remaining, 0);
+    const mark = card.guests.find(guest => guest.email === email).watermarkCode;
+    assert.match(mark, /^S[A-Z0-9]{7}$/);
+    assert.equal(store.screeningAccess(link, device).watermarkCode, mark);
   }
+  const retry = store.screeningChallenge(link, 'three', 'a@example.com');
+  assert.ok(store.verifyScreeningDevice(link, 'three', retry));
+  assert.equal(store.screeningAccess(link, 'three').watermarkCode, card.guests[0].watermarkCode);
   store.manageScreener(owner, id, link, 'remove', 'a@example.com');
+  assert.deepEqual(store.screeningLinks(owner, id)[0].guests, [{...card.guests[1], granted:true}]);
   assert.equal(store.screeningAccess(link, 'one'), null);
   assert.ok(store.screeningAccess(link, 'two').session);
+});
+test('verified invitations always report playback and deleting progress ends all sessions for that guest', async t => {
+  const { store, owner, origin, cookieId, session, listen } = await fixture(t);
+  const film = {id:'f-'+randomUUID(), revision:'cut', duration:100, title:'Press cut', rights};
+  store.saveFilm(owner, bucket, film);
+  const email = 'press@example.test';
+  const id = await createScreeningLink(store, owner, film, {label:'Press', days:60, limit:4,
+    emails:'press@EXAMPLE.test,  press@example.test\nsecond@example.test jury@example.test'});
+  const links = () => store.screeningLinks(owner,film.id);
+  const refresh = (csrf, cookie=cookieId) => fetch(origin + '/setup/dashboard?tab=screeners&film=' + film.id,
+    {headers:{Cookie:'stream_setup='+cookie,'X-Stream-Analytics':csrf}});
+  const [link] = links();
+  assert.deepEqual(link.guests.map(g=>g.email), ['jury@example.test', email, 'second@example.test']);
+  const guest = () => links()[0].guests.find(g=>g.email===email);
+  const progress = () => guest().progress;
+  const verify = device => {
+    const code = store.screeningChallenge(id, device, email);
+    assert.ok(store.verifyScreeningDevice(id, device, code, false, device, client.publicKey));
+  };
+  const server = await makeServer(null,{screenerStore:store});
+  const viewer = await listen(server);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = viewer + '/s/' + link.token + '/';
+  const device = 'a'.repeat(43);
+  const client = await screeningClient(url);
+  const post = (action, fields) => client.post(action, fields, 'stream_screen=' + device);
+  const ready = () => client.get('', 'stream_screen=' + device).then(r=>r.text());
+  assert.doesNotMatch(await ready(),/name="share"/);
+  verify(device);
+  assert.doesNotMatch(await (await refresh(session.csrf)).text(),/Playback unconfirmed/);
+  const notice = await ready();
+  assert.match(notice, /the filmmaker will see your email.*30 days.*Privacy policy/);
+  assert.match(notice, /Play film and share progress/);
+  assert.doesNotMatch(notice, /type="checkbox"|name="share"/);
+  assert.equal(progress(),undefined);
+  const access = () => store.screeningAccess(id,device,true);
+  const send = (seq,covered,fields={}) => post('progress',{session:access().session,
+    report:JSON.stringify({seq,covered,seconds:covered,duration:100,startup:0,failed:false,stalls:0,bins:[],...fields})});
+  assert.equal((await post('start',{})).status,303);
+  assert.equal(access().sharing,true);
+  await post('start',{share:'off'});
+  assert.equal(access().sharing,true);
+  assert.equal(access().remaining,3);
+  assert.match(await (await refresh(session.csrf)).text(),/Access granted · Playback unconfirmed/);
+  await send(1,0);
+  await send(2,60,{startup:null,failed:true});
+  await send(3,60,{duration:75});
+  assert.equal(progress(),undefined);
+  await send(4,37);
+  const first = progress();
+  assert.equal(first.starts,1);
+  assert.equal(first.films[0].covered,37);
+  await send(4,99);
+  await send(3,98);
+  await send(5,37);
+  assert.deepEqual(progress(),first,'duplicate, stale and idle reports leave the date and coverage alone');
+  await send(6,70);
+  assert.equal(progress().films[0].covered,70);
+  assert.equal((await refresh('wrong')).status,401);
+  const other = store.signIn(store.invite('Other owner'));
+  assert.doesNotMatch(await (await refresh(store.session(other).csrf,other)).text(),/70% watched/);
+  const html = await (await refresh(session.csrf)).text();
+  assert.match(html,/70% watched/);
+  assert.doesNotMatch(html, /press@example|stream_screen|\/s\/|Playback unconfirmed/);
+  assert.equal(store.audienceReport(owner,film.id,film.revision,'screener',30).starts,0);
+  verify('second');
+  assert.ok(store.admitScreening(id,'second'));
+  const another = store.screeningAccess(id,'second',true).deletionKey;
+  assert.equal((await post('forget',{deletionKey:another,confirm:'delete'})).status,410);
+  const {session:pending, deletionKey} = access();
+  store.manageScreener(owner,film.id,id,'pause');
+  assert.equal((await post('progress',{session:pending,report:'{}'})).status,410);
+  assert.equal(progress().films[0].covered,70);
+  assert.equal((await post('forget',{deletionKey})).status,400);
+  assert.equal(progress().films[0].covered,70);
+  assert.equal((await post('forget',{deletionKey,confirm:'delete'})).status,303);
+  store.manageScreener(owner,film.id,id,'resume');
+  assert.equal(access().session,null);
+  assert.equal(store.screeningAccess(id,'second').session,null);
+  assert.equal(access().remaining,2);
+  assert.equal((await post('progress',{session:pending,report:'{}'})).status,410);
+  assert.equal(progress(),undefined);
+  assert.match(await (await refresh(session.csrf)).text(),/No viewing activity/);
+  assert.doesNotMatch(await (await refresh(session.csrf)).text(),/Playback unconfirmed/);
+  assert.equal((await post('start',{share:'off'})).status,303);
+  assert.equal(access().remaining,1);
+  assert.equal((await post('forget',{deletionKey,confirm:'delete'})).status,410);
+  await send(1,12);
+  assert.equal(progress().films[0].covered,12);
+  assert.equal(guest().granted, true);
+  const unfinished = access().session;
+  const tomorrow = Date.now()+25*3600000;
+  t.mock.method(Date,'now',()=>tomorrow);
+  assert.equal(guest().granted, true);
+  verify(device);
+  assert.equal(access().session, unfinished, 'verifying again preserves the unfinished screening');
+  assert.equal(access().remaining, 1);
+  assert.equal(progress().films[0].covered,12);
+});
+
+test('shared program progress follows the saved cut, counts one start per lineup and expires', async t => {
+  const { store, owner } = await fixture(t);
+  const members = ['Opening','One <cut>','Two','Closing'].map((title,i) => {
+    const filmId = 'f-'+randomUUID();
+    store.saveFilm(owner,bucket,{id:filmId,title,revision:'v1',objectKey:i+'.mp4',duration:100,rights});
+    return {filmId,role:['opening','film','film','closing'][i]};
+  });
+  const draft = store.createProgram(owner);
+  const program = store.saveProgram(owner,draft.id,{...draft,title:'Shorts',members,rights},draft.version);
+  const link = await sampleScreening(store,owner,program,{days:60});
+  const progress = () => store.screeningLinks(owner,program.id).find(l=>l.id===link.id).guests;
+  const [first, second, third] = progress();
+  assert.equal(first.progress.starts,2);
+  assert.deepEqual(first.progress.films.map(f=>[f.title,f.covered]),[['One <cut>',92],['Two',45]]);
+  assert.equal(second.progress.starts,1);
+  assert.equal(third.progress,undefined);
+  store.saveProgram(owner,program.id,{...program,members:[members[2],members[1]]},program.version);
+  assert.deepEqual(progress(),[first,second,third]);
+  store.manageScreener(owner,program.id,link.id,'remove',first.email);
+  assert.deepEqual(progress(),[second,third]);
+  const another = await sampleScreening(store,owner,store.program(owner,program.id));
+  assert.notEqual(another.guests[1].guest,second.guest);
+  store.manageScreener(owner,program.id,another.id,'revoke');
+  assert.ok(!store.screeningLinks(owner,program.id)[0].guests.some(g=>g.progress));
+  assert.ok(progress()[0].progress);
+  let now = Date.now() + 31*86400000;
+  t.mock.method(Date,'now',()=>now);
+  assert.equal(progress().length,2);
+  assert.ok(!progress().some(g=>g.progress));
+  assert.ok(store.screeningCleanupDue());
+  store.pruneScreeningDevices();
+  assert.equal(progress().length,2);
+  assert.equal(store.screeningCleanupDue(),false);
+  now += 30*86400000;
+  assert.ok(store.screeningCleanupDue());
+  store.pruneScreeningDevices();
+  assert.deepEqual(progress(),[]);
+  assert.equal(store.screeningCleanupDue(),false);
 });
 test('select entire Vimeo library with exceptions, import one original into R2, and skip it on rerun', async (t) => {
   const { store, owner } = await fixture(t);
@@ -647,7 +1174,7 @@ test('Storage separates bucket size, account allowances and projected costs with
   assert.match(html, /Storage only \(full month\)<\/dt><dd>\$0\.00/);
   assert.match(html, /Every 6 hours.*Last checked Dec 12, 2026, 6:16 PM UTC/);
   for (const text of ['Approaching allowance', 'Replace R2 key', 'Use a different bucket',
-    'Storage setup and pricing FAQ', 'Refresh report', 'Replace reporting token', 'Disconnect reporting',
+    'Storage setup and pricing FAQ', '/setup/faq#request-pricing', 'Refresh report', 'Replace reporting token', 'Disconnect reporting',
     `https://dash.cloudflare.com/${bucket.accountId}/billing`]) {
     assert.equal(html.split(text).length - 1, 1, text);
   }
@@ -713,7 +1240,7 @@ test('group privacy, watch coverage, deduplication and program transitions', asy
   assert.equal(store.programStarts(owner, 'program', rev, 'rent', 30), 1);
 });
 test('OAuth callback, throttled library refresh and invalid payment prevent a transfer', async (t) => {
-  const env = { VIMEO_CLIENT_ID: 'app', VIMEO_CLIENT_SECRET: 'secret' };
+  const env = { STREAM_VIMEO_ENABLED:'1', VIMEO_CLIENT_ID: 'app', VIMEO_CLIENT_SECRET: 'secret' };
   let rateLimited = true,
     apiCalls = 0;
   const provider = async (url, init) => {
@@ -757,6 +1284,8 @@ test('OAuth callback, throttled library refresh and invalid payment prevent a tr
       body: new URLSearchParams({ csrf: session.csrf, ...data })
     });
   const get = (path) => fetch(path, { headers: { Cookie: cookie }, redirect: 'manual' });
+  assert.match(await (await get(origin + '/setup/dashboard')).text(), /href="\/setup\/vimeo">Import from Vimeo/);
+  assert.doesNotMatch(await (await get(origin + '/')).text(), /Coming soon/);
   const disconnected = await (await get(url + '?step=transfers')).text();
   assert.match(disconnected, />Connection<\/a>/);
   assert.doesNotMatch(disconnected, />(Library|Transfers)<\/a>/);
@@ -861,26 +1390,16 @@ test('whole-library selection spans three picker pages and a changed selection n
   assert.equal(list(3).summary.count, 0);
 });
 
-test('mailbox verification uses the invited address and pause, resume and expiry apply to an admitted viewer', async (t) => {
+test('a screening email link verifies one invited browser before Play and respects pause, resume and expiry', async t => {
   const { store, owner, listen } = await fixture(t);
-  const id = 'f-' + randomUUID();
-  store.saveFilm(owner, bucket, {
-    id,
-    title: 'Invitation only',
-    revision: 'r1',
-    rights,
-    objectKey: 'private.mp4'
+  const film = { id: 'f-' + randomUUID(), title: 'Invitation only', revision: 'r1', rights, objectKey: 'private.mp4' };
+  const { id } = film;
+  store.saveFilm(owner, bucket, film);
+  const email = 'jury@example.test', password = 'film pass';
+  const link = await createScreeningLink(store, owner, film, {
+    label: 'Press', emails: email, password, watermark: 'on', limit: 1, days: 1
   });
-  const expires = Date.now() + 60000;
-  const link = store.createScreener(owner, id, 'r1', {
-    label: 'Press',
-    emails: ['jury@example.test'],
-    password: null,
-    individual: false,
-    allowance: 1,
-    deadline: expires
-  });
-  const [{ token }] = store.screeningLinks(owner, id);
+  const [{ token, deadline: expires }] = store.screeningLinks(owner, id);
   let mail;
   const env = { RESEND_API_KEY: 'test', STREAM_RECOVERY_FROM: 'sender@example.test' };
   const server = await makeServer(null, {
@@ -896,27 +1415,50 @@ test('mailbox verification uses the invited address and pause, resume and expiry
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = origin + '/s/' + token + '/';
   const landing = await fetch(base);
-  const cookie = landing.headers.get('set-cookie').split(';')[0];
-  const post = (action, data) =>
-    fetch(base + action, {
-      method: 'POST',
-      headers: { Origin: origin, Cookie: cookie },
-      redirect: 'manual',
-      body: new URLSearchParams(data)
-    });
-  assert.equal((await post('request', { email: 'other@example.test' })).status, 200);
+  let cookie = screeningCookie(landing);
+  const client = await screeningClient(base);
+  const post = (action, data, device = cookie) => client.post(action, data, device);
+  assert.doesNotMatch(await landing.text(), /name="code"|Invitation only/);
+  assert.equal((await post('request', { email, password: 'wrong' })).status, 403);
+  const unknown = await post('request', { email: 'other@example.test', password });
+  assert.equal(unknown.status, 200);
   assert.equal(mail, undefined);
-  assert.equal((await post('request', { email: 'jury@example.test' })).status, 200);
-  assert.deepEqual(mail.to, ['jury@example.test']);
-  const code = mail.text.trim().split(/\s+/).at(-1);
-  assert.equal((await post('verify', { code })).status, 303);
+  const sent = await post('request', { email, password });
+  assert.equal(sent.status, 200);
+  assert.equal(await sent.text(), await unknown.text());
+  assert.deepEqual(mail.to, [email]);
+  const sentMail = mail;
+  assert.equal((await post('request', {email, password})).status, 200);
+  assert.equal(mail, sentMail, 'a repeated request leaves the first email valid');
+  const magic = new URL(mail.text.match(/https?:\/\/\S+/)[0]);
+  assert.equal(magic.origin + magic.pathname + magic.search, base + 'verify');
+  assert.ok(mail.html.includes('href="' + magic.href + '"'));
+  const code = new URLSearchParams(magic.hash.slice(1)).get('magic-link');
+  assert.match(code, /^[\w-]{43}$/);
+  const preview = await fetch(magic);
+  assert.equal(preview.headers.get('set-cookie'), null);
+  assert.match(await preview.text(), /data-exchange="magic-link"/);
+  assert.equal((await post('verify', { code }, '')).status, 403);
+  assert.equal((await post('verify', { code: '12345678' })).status, 403);
+  const verified = await post('verify', { code });
+  assert.equal(verified.status, 303);
+  cookie = screeningCookie(verified);
+  assert.notEqual(cookie, screeningCookie(landing));
   assert.equal((await post('verify', { code })).status, 403);
+  const ready = await (await client.get('', cookie)).text();
+  assert.match(ready, /1 screening remaining/);
+  assert.match(ready, /filmmaker can match the code to your invitation/);
+  assert.doesNotMatch(ready, /jury@example.test/);
   assert.equal((await post('start', {})).status, 303);
   store.manageScreener(owner, id, link, 'pause');
   assert.equal((await fetch(base + 'key', { headers: { Cookie: cookie } })).status, 410);
   store.manageScreener(owner, id, link, 'resume');
   assert.equal((await post('start', {})).status, 303);
-  t.mock.method(Date, 'now', () => expires + 1);
+  const unused = store.screeningChallenge(link, 'another browser', email);
+  let now = Date.now() + 15 * 60_000;
+  t.mock.method(Date, 'now', () => now);
+  assert.equal(store.verifyScreeningDevice(link, 'another browser', unused), false);
+  now = expires + 1;
   assert.equal((await post('start', {})).status, 410);
 });
 
@@ -928,7 +1470,8 @@ test('Vimeo library toggles selection across unseen pages and shows live import 
     download: i === 122 ? [] : [{ type: 'video/mp4', quality: 'source', size: 10000 }]
   }));
   let reads = 0;
-  const { store, owner, origin, cookieId } = await fixture(t, { reportFetch: async url => {
+  const env = { STREAM_VIMEO_ENABLED:'1', VIMEO_CLIENT_ID:'app', VIMEO_CLIENT_SECRET:'secret' };
+  const { store, owner, origin, cookieId } = await fixture(t, { env, reportFetch: async url => {
     assert.equal(new URL(url).pathname, '/me/videos');
     reads++;
     const page = Number(new URL(url).searchParams.get('page'));
@@ -991,4 +1534,160 @@ test('Vimeo library toggles selection across unseen pages and shows live import 
   assert.equal(await page.evaluate(() => window.libraryDocument), true);
   assert.equal(reads, 4);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test('film and program invitations send once, work across browsers until the screening deadline and honor limits', async t => {
+  const batches = [];
+  const env = {RESEND_API_KEY:'test', STREAM_RECOVERY_FROM:'sender@example.test'};
+  const mailFetch = async (url, options) => {
+    batches.push({url, payload:JSON.parse(options.body), key:options.headers['Idempotency-Key']});
+    return Response.json({}, {status: batches.length === 3 ? 503 : 200});
+  };
+  const {store, owner, listen, session, cookieId, origin} = await fixture(t, {env, mailFetch});
+  const catalog = {openScreener: () => openFilm(createFileSource(sourceFile), {previewSeconds:0})};
+  const server = await makeServer(null, {screenerStore:store, demoEnv:env, mailFetch, catalog});
+  const viewer = env.STREAM_VIEWER_ORIGIN = await listen(server);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const films = ['A & B', 'Last film'].map((title, i) => {
+    const film = {id:'f-' + randomUUID(), title, objectKey:i + '.mp4', revision:'r1', rights, duration:120};
+    store.saveFilm(owner, bucket, film);
+    return film;
+  });
+  const draft = store.createProgram(owner);
+  const program = store.saveProgram(owner, draft.id, {...draft, title:'Two films', rights,
+    members:films.map(f => ({filmId:f.id, role:'film'})), prices:{rent:null,buy:null},previewSeconds:0}, draft.version);
+  const {sessionCookie} = await import('../src/workspace-access.js');
+  const Cookie = sessionCookie(cookieId, 86400, 'filmmaker', false).split(';')[0];
+  const guest = 'jury@example.test';
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (const [i, title] of [films[0], program, films[1]].entries()) {
+    const manager = origin + '/setup/screeners/' + title.id;
+    const form = await (await fetch(manager, {headers:{Cookie}})).text();
+    const requestId = form.match(/name="requestId" value="([^"]+)"/)[1];
+    assert.match(form, /name="days" type="number" value="30"/);
+    const password = i === 1 ? 'a & <b>' : '';
+    const submit = () => fetch(manager, {method:'POST', redirect:'manual', headers:{Cookie,Origin:origin},
+      body:new URLSearchParams({action:'create',csrf:session.csrf, version:title.version, label:'Jury',
+        requestId, days:30, password, scope:'person', limit:1, emails:guest + ', JURY@EXAMPLE.test press@example.test'})});
+    const result = await submit();
+    if (i === 2) {
+      assert.equal(result.status, 503);
+      assert.deepEqual(store.screeningLinks(owner,title.id), []);
+      break;
+    }
+    assert.equal(result.status,303);
+    assert.equal((await submit()).status,303);
+    const [link] = store.screeningLinks(owner,title.id);
+    assert.equal(link.deadline, now + 30 * 86400000);
+    const {url,payload,key} = batches[i];
+    assert.equal(url,'https://api.resend.com/emails/batch');
+    assert.equal(key,'screening-' + link.id);
+    assert.deepEqual(payload.map(m=>m.to),[[guest],['press@example.test']]);
+    const base = viewer + '/s/' + link.token + '/';
+    const codes = payload.map(m=>{
+      const href = m.html.match(/href="([^"]+)"/)[1];
+      assert.ok(href.startsWith(base + 'invite#magic-link='));
+      assert.ok(m.text.includes(href));
+      const date = new Date(link.deadline).toLocaleDateString('en-US', {dateStyle:'long',timeZone:'UTC'});
+      assert.ok(m.text.includes('Watch by ' + date) && m.html.includes('Watch by ' + date));
+      assert.doesNotMatch(m.text,/15 minutes|works once|verify/i);
+      if (password) {
+        assert.ok(m.text.includes(password));
+        assert.match(m.html,/a &amp; &lt;b&gt;/);
+        assert.ok(!href.includes(password));
+      } else assert.doesNotMatch(m.html + m.text,/Password:/);
+      return href.split('=')[1];
+    });
+    assert.notEqual(codes[0],codes[1]);
+    assert.ok(!JSON.stringify(link).includes(codes[0]));
+    assert.ok(!JSON.stringify(payload[0]).includes(codes[1]));
+    assert.ok(!JSON.stringify(payload[0]).includes('press@example.test'));
+    const landing = await fetch(base);
+    assert.doesNotMatch(await landing.text(),/name="email"|Email me a link/);
+    const preview = await fetch(base + 'invite');
+    assert.equal(preview.headers.get('set-cookie'),null);
+    assert.equal((await preview.text()).includes('name="password"'), Boolean(password));
+    const client = await screeningClient(base);
+    const post = client.post;
+    const open = code=>post('invite',{code,password});
+    const cookie = screeningCookie;
+    assert.equal((await post('request',{email:guest,password},cookie(landing))).status,410);
+    assert.equal((await open('x'.repeat(43))).status,410);
+    if(password) assert.equal((await post('invite',{code:codes[0],password:'wrong'})).status,403);
+    Date.now.mock.mockImplementation(() => now + 20 * 86400000);
+    let first = await post('invite',{code:codes[0],password},cookie(landing));
+    assert.notEqual(cookie(first),cookie(landing));
+    assert.equal((await post('start',{},cookie(landing))).status,403);
+    const second = await open(codes[0]);
+    assert.equal(first.status,303);
+    assert.equal(second.status,303);
+    assert.notEqual(cookie(first),cookie(second));
+    assert.equal(store.screeningLinks(owner,title.id)[0].guests.some(g=>g.granted),false);
+    // Leave the invitation open for two days before Play, then pause for another week.
+    const day = 86400000, playTime = Date.now() + 2 * day;
+    let device = cookie(first).split('=')[1];
+    assert.match(first.headers.get('set-cookie'), /Max-Age=864000\b/);
+    Date.now.mock.mockImplementation(() => playTime);
+    const get = (path = '') => client.get(path, cookie(first), true);
+    assert.match(await (await get()).text(), /Resuming won’t use another screening/);
+    const start = await post('start',{},cookie(first));
+    assert.equal(start.status,303);
+    assert.match(start.headers.get('set-cookie'), /Max-Age=691200\b/);
+    const access = () => store.screeningAccess(link.id, device);
+    const admission = access().session;
+    assert.ok(admission);
+    assert.equal((await post('start',{},cookie(second))).status,403);
+    const path = i ? 'item/1/' : '';
+    assert.equal((await get(path)).status, 200);
+    const copy = await screeningClient(base);
+    assert.equal((await copy.get(path,cookie(first))).status,403);
+    assert.equal((await copy.get(path+'key',cookie(first))).status,410);
+    assert.equal((await copy.post('start',{},cookie(first))).status,403);
+    assert.equal(access().session,admission);
+    Date.now.mock.mockImplementation(() => playTime + 7 * day);
+    store.pruneScreeningDevices();
+    const resumed = await get();
+    assert.equal(resumed.url, base + path);
+    const player = await resumed.text();
+    assert.ok(player.includes('data-session="' + admission + '"'));
+    assert.ok(player.includes('data-deadline="' + link.deadline + '"'));
+    assert.equal((await get(path + 'index.m3u8')).status, 200);
+    assert.equal((await post('start',{},cookie(first))).status,303);
+    assert.equal(access().session, admission);
+    assert.equal(access().remaining, 0);
+    const previous = cookie(first);
+    first = await post('invite',{code:codes[0],password},previous);
+    assert.equal(first.status,303);
+    assert.notEqual(cookie(first),previous);
+    assert.equal(access(),null, 'the old cookie is no longer a valid grant');
+    device = cookie(first).split('=')[1];
+    assert.equal(access().session,admission, 'renewing credentials preserves the existing view');
+    assert.equal(access().member,i);
+    const reopened = await open(codes[0]);
+    assert.equal(reopened.status,303, 'the emailed invitation still works days later');
+    assert.equal((await post('start',{},cookie(reopened))).status,403, 'opening it cannot reset a one-view limit');
+    store.manageScreener(owner,title.id,link.id,'pause');
+    assert.equal((await get(path + 'key')).status,410);
+    assert.equal((await open(codes[0])).status,410);
+    store.manageScreener(owner,title.id,link.id,'resume');
+    assert.equal(access().session, admission);
+    assert.equal((await post(path + 'finish',{session:admission},cookie(first))).status,204);
+    assert.equal(access().session, null);
+    assert.equal((await post('start',{},cookie(first))).status,403);
+    store.manageScreener(owner,title.id,link.id,'remove',guest);
+    assert.equal((await open(codes[0])).status,410);
+    const other = await open(codes[1]);
+    assert.equal(other.status,303);
+    assert.equal((await post('start',{},cookie(other))).status,303);
+    Date.now.mock.mockImplementation(() => link.deadline - 1);
+    const media = () => client.get(path + 'index.m3u8', cookie(other));
+    assert.equal((await media()).status,200);
+    if (i) store.manageScreener(owner,title.id,link.id,'revoke');
+    else Date.now.mock.mockImplementation(() => link.deadline);
+    assert.equal((await media()).status,410);
+    assert.equal((await open(codes[1])).status,410);
+    Date.now.mock.mockImplementation(() => now);
+  }
+  assert.equal(batches.length,3);
 });

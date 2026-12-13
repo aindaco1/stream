@@ -1,17 +1,36 @@
 # Stream roadmap
 
-## Awaiting approval for 0.2.0
+## Release candidate · 0.3.0
 
-[PR #46](https://github.com/aindaco1/stream/pull/46) lets you send a private cut without setting a price, see where people stopped watching and compare downloads across a program. You can also unpublish or archive a title, edit posters and subtitles, import from Vimeo and estimate Cloudflare costs. The release updates the public site and the help you'll see as you work. [Changelog](CHANGELOG.md) · [Release checks](docs/release-evidence/v0.2.0.md)
+This version adds personal invitations and group screening reports, browser-bound resume, screening watermarks and a clearer picture of who earns what. The homepage demo works without a card. The FAQ compares real examples of price, storage and viewing costs. [Changelog](CHANGELOG.md) · [Audit, approval and rollout](docs/release-evidence/v0.3.0.md)
+
+Merge the [shared browser checks](https://github.com/aindaco1/dust-wave-platform/pull/88) first, preserving the tested revision. Review the candidate and sales cutover before deploying. The checks below need a production account, an approved rollout or a physical device.
 
 | Next step | Acceptance |
 | --- | --- |
-| Release the workspace | Approve the tested commit. Record a recovery point, deploy the Worker and container together, and verify both hostnames and existing purchase access. |
-| Activate optional providers | Verify owned originals and streaming-only copies on Vimeo. Exercise Cloudflare consent, token renewal, billing access and disconnect on a separate filmmaker account. |
-| Validate the audience reports | Compare a full program viewing and individual downloads with the edition and period selected. Check suppression below ten verified recipients. Leave historical download counts unavailable. |
+| Public previews | Fetch the five public URLs and the 1200 × 630 sharing image from the hosted site. Check a public link on a phone. Keep invitations and sign-in links out of preview services. |
+| Payments | Reconcile two otherwise identical new marketplace orders, one with a tip. Confirm the filmmaker’s net is the same and check payout, refund and platform income totals. Preserve earlier orders. |
+| Filmmaker signup | Verify the hosted signup links to version 3, lands in Settings and offers Cloudflare storage and both Stripe account options. Check the three legal links in the footer and confirm the old agreement URLs still work. |
+| Homepage demo | Verify the free rental, purchase and full film download on the hosted site after deployment. |
+| Screening invitations | Verify delivery to separate inboxes, opening on a second device, password entry, limits and revocation on the hosted player. |
+| Private screening watermarks | Verify one marked invitation and one shared link on the hosted player. Confirm a program keeps the same code throughout and old links stay unmarked. |
+| [Progress by invitation](docs/screening-link-analytics.md) | Review disclosure requirements before deployment. Check the notice, reporting on Play, cross-device deletion and group-only reporting for links without a guest list on a hosted film and program. |
+| Vimeo import | Get partner access for other members’ files and verify an owned original and a streaming-only copy before enabling import. |
+| Cloudflare reporting | The hosted OAuth client is public and verified. Test authorization, the first report, renewal, separate billing access and disconnect with a filmmaker account. |
+| Validate the audience reports | Compare a full program viewing and individual downloads with the edition and period selected. Test open and password-only links, ten-start retention, and the separate ten-recipient rule for invitations. Leave historical download counts unavailable. |
 | Verify real devices | Complete screen reader, mobile keyboard, touch, captions, long-film and TV handoff checks. Keep any hardware results separate from the automated checks. |
 
-## Live in the hosted pilot
+## Planned feature · Optional comments on screening links
+
+Use Vimeo’s review page as a reference. A viewer should be able to flag a moment in a film, and the filmmaker should be able to jump straight to it.
+
+- **Set it per link.** Add an **Allow comments** checkbox to new and existing film and program screening links. Leave it off by default. Turning it off stops new comments and keeps earlier feedback available to the filmmaker.
+- **Leave a comment.** When a viewer starts a comment, capture the current playback time. Let them remove the timestamp for a general note. Show who can read it before they post. For the first version, feedback goes privately to the filmmaker.
+- **Review feedback.** Under **Screening Links**, show each link’s comment count and comments, when they were posted and any playback timestamps. Sort by newest or by timecode. Selecting a timestamp opens the filmmaker’s preview at that moment in the original cut. For programs, show the film title and use the time within that film.
+
+**Check before release.** Try two links to the same film with comments enabled on only one. Then leave a note at 01:30 in two different films in a program. Each timestamp should open the right film without using a guest’s screening. Check both personal invitations and shared links, with and without passwords. Shared links should still work without an email address.
+
+## Available on Stream
 
 The November 26, 2026 release (UTC) added filmmaker-managed coupons, separate SRT tracks and rental watermark lookup. [Stream release PR](https://github.com/aindaco1/stream/pull/42)
 
@@ -39,7 +58,7 @@ The November 26, 2026 release (UTC) added filmmaker-managed coupons, separate SR
 
 Run one marked two-film program on a Roku Ultra over AirPlay and on a Chromecast or Google TV device over Cast. Start on the phone, seek, change titles, return to a title with both ordinary subtitles and SDH, switch tracks, disconnect and resume. Read the watermark and captions on the television itself. Confirm the viewer keeps the same rental and that expired access stops further playback. Publish a short compatibility table in the filmmaker FAQ with the receiver model, sender browser, and observed result.
 
-**Then decide whether viewers need an installable TV app.** Ask pilot filmmakers which devices their audiences use and where handoff fails. Choose one platform for a prototype. The first useful app lets someone open an existing rental on the couch, resume the correct program title, select captions with the remote, and see when access expires. Reuse Stream's order, program edition and media authorization. Check platform rules and the effect on filmmaker payouts before committing to a storefront.
+**Then decide whether viewers need an installable TV app.** Ask filmmakers which devices their audiences use and where handoff fails. Choose one platform for a prototype. The first useful app lets someone open an existing rental on the couch, resume the correct program title, select captions with the remote, and see when access expires. Reuse Stream's order, program edition and media authorization. Check platform rules and the effect on filmmaker payouts before committing to a storefront.
 
 | Candidate | First decision |
 | --- | --- |
@@ -47,7 +66,7 @@ Run one marked two-film program on a Roku Ultra over AirPlay and on a Chromecast
 | Apple TV | Evaluate a tvOS app for viewers who already rented on a filmmaker's site. Verify the proposed access flow under the video reader-app rules, then test remote navigation, subtitles and resume on Apple TV hardware. [App Review Guidelines, section 3.1.3(a)](https://developer.apple.com/app-store/review/guidelines/#reader-apps) |
 | Android TV / Google TV | If Cast testing reveals demand for watching without a phone, prototype a remote-first player on one supported device. Track Fire TV, Samsung Tizen and LG webOS as separate candidates as device requests come in. [Android TV design and development](https://developer.android.com/tv) |
 
-## Other candidates for the pilot
+## Other ideas
 
 | Viewer or filmmaker need | Smallest useful next step |
 | --- | --- |

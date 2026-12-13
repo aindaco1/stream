@@ -1,12 +1,14 @@
 # Stream
 
-**0.2.0 release candidate** · [Changes](CHANGELOG.md) · [Audit and release checklist](docs/release-evidence/v0.2.0.md) · [Hosting guide](docs/origin-cloudflare.md)
+**0.3.0 release candidate** · [Changes](CHANGELOG.md) · [Audit and release checklist](docs/release-evidence/v0.3.0.md) · [Hosting guide](docs/origin-cloudflare.md)
 
 You can rent or sell a film right on your own site with Stream, an open-source player for independent filmmakers. You keep the original in your own private Cloudflare R2 bucket. Pick a preview length, set a rental or purchase price and put the player on your page. People can pay and watch there. If they buy a download, they get the original file. Stream reads that file from your bucket and prepares each segment as the viewer needs it.
 
-**What's in 0.2.0?** You can send a rough cut to a festival jury without publishing it, see how far people got through a film and find out which shorts in a program buyers downloaded. This version is awaiting approval for the [hosted pilot](https://streamyourfilm.com/). Vimeo import and automatic Cloudflare usage reporting through OAuth each need separate setup by the operator. You can still upload directly and follow the reporting token guide.
+**What’s in 0.3.0?** Send each guest a private screening link, see how far they got and let them pick up where they left off. Prefer a shared link? You’ll see group totals. You can watermark either kind. Try the homepage demo without a card and compare what you’d keep on a sale in the FAQ. Stream covers the extra processing and tax calculation fees on platform tips for new marketplace orders.
 
-The hosted pilot already supports coupons, separate SRT tracks and optional rental watermarks. See the [filmmaker FAQ](https://streamyourfilm.com/faq) for instructions and the [roadmap](ROADMAP.md) for TV playback tests, rental protection research and possible smart TV apps.
+This is the release candidate following [0.2.0](docs/release-evidence/v0.2.0.md). It includes the new platform earnings report, version 3 of the filmmaker agreement and screening privacy controls. Vimeo import stays off by default. Choose **Add a film** to upload your original.
+
+Stream also supports coupons, separate SRT tracks and optional rental watermarks. See the [filmmaker FAQ](https://streamyourfilm.com/faq) for instructions and the [roadmap](ROADMAP.md) for TV playback tests, rental protection research and possible smart TV apps.
 
 ## Filmmaker coupons
 
@@ -24,11 +26,15 @@ Viewers pay once in the embed. **Previous title** and **Next title** move throug
 
 ## Guided filmmaker setup
 
-Try the player on the [Stream homepage](https://streamyourfilm.com/). The silent ten-second preview and poster come from the Miles Brothers' public-domain film *A Trip Down Market Street* (1906), held by the [Library of Congress](https://www.loc.gov/item/00694408/). To try it locally, run `npm start` and open `/`.
+Choose **Try the player** or the animated play mark on the [Stream homepage](https://streamyourfilm.com/). The audience chart uses sample data. The silent ten-second preview and poster come from the Miles Brothers' public-domain film *A Trip Down Market Street* (1906), held by the [Library of Congress](https://www.loc.gov/item/00694408/). To try it locally, run `npm start` and open `/`.
 
-Choose **Sign up for free**, enter your email and accept the [pilot filmmaker agreement](src/filmmaker-agreement.js). Opening the link we send you verifies your email, creates your account and takes you to Settings. Already have an account? Choose **Sign in** in the header. Both forms use Turnstile. Each email link works once and expires after 15 minutes. A filmmaker session lasts 14 days. The sign-up receipt records the agreement edition, email, request time and verification time.
+Anyone can [sign up for free](https://streamyourfilm.com/admin/sign-up). Enter your email and accept the [filmmaker agreement](src/filmmaker-agreement.js). Opening the link we send you verifies your email, creates your account and takes you to Settings. Already have an account? Choose **Sign in** in the header. Both forms use Turnstile. Each email link works once and expires after 15 minutes. A filmmaker session lasts 14 days. The sign-up receipt records the agreement edition, email, request time and verification time. Version 3 has separate live and test editions. Keep previous editions available at their original URLs. Never change an existing receipt to a newer version.
 
-The homepage player has its own Stripe sandbox. Set `STREAM_DEMO_STRIPE_SECRET_KEY` and `STREAM_DEMO_STRIPE_PUBLISHABLE_KEY` to a matching pair of test keys in the local environment or Worker secrets. A live key is rejected. Choose a rental or purchase and use [Stripe’s test card](https://docs.stripe.com/testing) with a future expiry and any three-digit CVC. Stripe collects the card details and uses a sample checkout email. The full archival MP4 plays after either test checkout and is downloadable after a test purchase. The complete silent film is a compact 360p MP4 served from the same static assets as the preview. Demo sessions use no filmmaker order records, payouts, or storage.
+The footer links to the current filmmaker agreement at `/terms`, the privacy policy at `/privacy` and the list of service providers at `/subprocessors`. The sign-up form links to the exact edition you accept.
+
+The homepage demo simulates a rental or purchase in the browser. Neither asks for a card or creates an order. Both unlock the full public-domain film, and the purchase option also offers the MP4 download. Closing the demo resets it. Published films still use the regular checkout.
+
+Stream uses [one email template](src/stream-email.js) for sign-up, sign-in, order recovery and private screenings. Each message has a plain-text version and a single direct link. The artwork loads without external images or fonts. Keep open and click tracking off for the sending domain so invitation and sign-in links go straight to Stream.
 
 For an existing named workspace without an email, the operator can attach an address using its exact name. Both roles use `/admin/sign-in`. An email enrolled by the operator opens platform analytics with a separate 12-hour admin session. New filmmakers register at `/admin/sign-up`.
 
@@ -37,7 +43,7 @@ npm run invite -- "Existing filmmaker name" --email filmmaker@example.org
 npm run invite -- --super-admin "Operator name" --email operator@example.org
 ```
 
-Configure a Managed Turnstile widget for the workspace hostname. Set `STREAM_TURNSTILE_SITE_KEY` and `STREAM_TURNSTILE_SECRET_KEY` on the workspace service, along with `RESEND_API_KEY` and the verified `STREAM_RECOVERY_FROM` sender. The server checks each email request with Cloudflare before issuing a link. Set `STREAM_PUBLIC_ORIGIN` to the workspace’s HTTPS origin for links that open from other devices. On a separate viewer service, set `STREAM_WORKSPACE_ORIGIN` to that workspace so FAQ and sign-in use the same session and appearance preference. Loopback links open on the Mac running the pilot. [Cloudflare server-side validation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
+Configure a Managed Turnstile widget for the workspace hostname. Set `STREAM_TURNSTILE_SITE_KEY` and `STREAM_TURNSTILE_SECRET_KEY` on the workspace service, along with `RESEND_API_KEY` and the verified `STREAM_RECOVERY_FROM` sender. The server checks each email request with Cloudflare before issuing a link. Set `STREAM_PUBLIC_ORIGIN` to the workspace’s HTTPS origin for links that open from other devices. On a separate viewer service, set `STREAM_WORKSPACE_ORIGIN` to that workspace so FAQ and sign-in use the same session and appearance preference. Loopback links open on the Mac running Stream. [Cloudflare server-side validation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
 
 1. **Connect Cloudflare R2.** Choose or create a dedicated private bucket in Cloudflare, then paste its dashboard URL into Storage settings. Create an **Object Read & Write** token limited to that bucket. Enter the token value or its access key pair and confirm the scope and encrypted storage. Stream checks the connection by writing and removing a small test object. Filmmakers with an existing read-only connection can enable uploads once in Storage settings. [Cloudflare R2 permissions and credentials](https://developers.cloudflare.com/r2/api/tokens/)
    After Stream verifies the bucket, follow the optional [automatic reporting guide](docs/origin-cloudflare.md#filmmaker-storage-billing) to see usage and costs. You can also return to Settings → Storage later.
@@ -46,23 +52,35 @@ Configure a Managed Turnstile widget for the workspace hostname. Set `STREAM_TUR
 
 New uploads and Vimeo imports start out private, with both prices blank. Leave a price blank to turn off that offer for new orders. The public demo players and test checkout are described below.
 
-Open a film or program on the **Dashboard**. In **Screening Links**, you can share it without checkout, even if you've set a price in **Price**. Choose who can watch, whether they need a password or a code by email, when the link expires and how many screenings to allow in total or per invitee.
+Open a film or program on the **Dashboard**. In **Screening Links**, you can share it without checkout, even if you've set a price in **Price**. You can add a password, limit access to invited email addresses or do both. Set an expiration date and a screening limit for the whole group or for each guest.
 
-Opening the link doesn't use a screening. Starting a program counts once for the whole lineup, including the opening and closing videos. The link keeps the order you saved, even if you change the draft later. A viewer can resume in the same browser for up to 24 hours while the link is valid. Pausing or revoking a link stops new media requests.
+Choose **Send invitations** to email each guest a personal link and any password you set. The link works on different devices until the screening expires (30 days by default, adjustable from 1 to 365 days). Anyone with the email can use that guest’s screenings and add to their viewing history. Leave the guest list blank to copy and send a shared link yourself. Older shared URLs with a guest list still use the previous 15-minute email check.
 
-In **Analytics**, you can see how often each cut started, minutes watched, completion and how many plays reached each 15-second interval. For private screenings, we only show a day's results for a cut or program title if it had at least ten distinct verified recipients. We wait until the day ends in UTC.
+Guests can pause or close the tab and return to the player from their browser history or a bookmark until the link expires. The same browser remembers their place, including which film they were watching in a program. They don’t need to reopen the email or use another screening. Starting again after the film or program ends, switching browsers or clearing site data requires another available screening. [Screening access](docs/screening-link-analytics.md) uses a cookie and a key saved in that browser. Older sessions require one fresh unlock to enroll the key.
+
+Opening the link doesn't use a screening. Starting a program counts once for the whole lineup, including the opening and closing videos. The link keeps the order you saved, even if you change the draft later. Pausing or revoking a link stops new media requests.
+
+Turn on **Screening watermark** when you create a link to put a short code in the picture for four seconds each minute. Check **Shared links** for the code beside each invited email or, if you didn't enter any addresses, under **Access**. The same code follows the viewer through a whole program. Codes appear in the dashboard before anyone watches. They identify an invitation or link and don't prove who made a copy. To watermark a screening you've already shared, make a new link and pause or revoke the old one.
+
+For [individual screening progress](docs/screening-link-analytics.md), add up to 100 addresses in **Invited emails**. Use a comma, space or Enter after each address, or paste a list. Guests see a notice before they play. Under **Shared links** you’ll see each guest’s best progress per film, last viewing date and screening count for up to 30 days. Guests can end the screening and delete their progress across devices. Links without a guest list show group reports only.
+
+**Playback unconfirmed** means Stream granted access but hasn’t received a playback update. A browser can block reports or lose its connection. An admission alone doesn’t count as a view.
+
+In **Analytics**, you can see how often each cut started, minutes watched, completion and how many plays reached each 15-second interval. For invited screenings, we include a title in group reports after the UTC day ends if guests watched under at least ten distinct invited addresses that day.
+
+Leave **Invited emails** blank to see totals for each link under **Screening Links**, with or without a password. You’ll see visits, screenings granted, starts, average watch time and the share of starts that played at least 90% of each film. In **Analytics**, these totals count right away. The retention chart needs at least ten starts for the title in the selected period. Per-link totals begin when the new reporting code is installed.
 
 Which films did people watch most? Program **Analytics** ranks films by measured starts. Compare average watch time, total minutes and the share of plays that reached 90% of each film. You can look at rentals and purchases together or separately. Pick a title for retention and playback quality.
 
 The period you choose applies to both viewing and downloads. We count each full file sent to a buyer, including repeats. We count ZIPs separately and skip partial transfers and requests for headers. When you look at private screenings, the download ranking still refers to purchases of the latest published edition. Choose **Purchases** to compare past editions. We keep daily counts without buyer identifiers. We can't reconstruct earlier downloads.
 
-If **Import from Vimeo** is available, connect your account and open **Library**. Stream loads your videos in the background. Pick the ones you want, or use **Select All** for every eligible video. **Review selection** shows the count, how much storage you'll need and where the files will go.
+Vimeo import shows **Coming soon** by default, including locally. Use **Add a film** to upload your original. To test imports, set `STREAM_VIMEO_ENABLED=1` and [configure the Vimeo credentials](docs/origin-cloudflare.md#vimeo-import). Then choose **Import from Vimeo**, connect your account and open **Library**. Stream loads your videos in the background. Pick the ones you want, or use **Select All** for every eligible video. **Review selection** shows the count, how much storage you'll need and where the files will go.
 
 You can close the tab and come back to **Library** to check progress. Retries continue while you're away. Reload the page to pick up changes on Vimeo. **Connection** shows your Vimeo account name and email when available. You can disconnect there.
 
 If Vimeo only provides a streaming copy, you can approve it for rentals and private screenings. To sell downloads, you'll need the original. You can also add a separate SRT or poster in Stream. [Importer setup and release checks](docs/origin-cloudflare.md#vimeo-import)
 
-**Settings** opens on Storage. Choose **Replace R2 key** to update access to the selected bucket, or **Use a different bucket** for future uploads. Storage and Payments link to their sections in the public FAQ at `/faq#storage` and `/faq#payments`, with setup guidance, fees and worked examples.
+**Settings** opens on Storage. Choose **Replace R2 key** to update access to the selected bucket, or **Use a different bucket** for future uploads. Storage and Payments link to their sections in the public FAQ at `/faq#storage` and `/faq#payments`, with setup guidance, fees and worked examples. The [R2 request estimator](https://streamyourfilm.com/faq#request-pricing) compares monthly views at four average watch times. It assumes 20 reads per minute, one 1 GB multipart upload and no other account activity. The projection in Settings uses reported account usage instead.
 
 Use the appearance selector on the right side of the footer to follow your system or choose **Light** or **Dark**. Your browser remembers the choice across sign-in, the FAQ, settings and the dashboard.
 
@@ -72,7 +90,7 @@ Open **Dashboard**. **Overview** shows sales, order mix, watch time and recent g
 
 Save an optional synopsis, credits and a filmmaker message under **Film details**. For a published film, select which fields to include under **Embed this film**. The live preview and copyable code show the same player with the same selected fields. Saved edits appear when existing embeds load again. Embeds with no fields selected show the player alone.
 
-Each film shows its own counts. **Overview** shows totals across your films for preview starts, paid plays, rental and purchase counts, film revenue, net revenue and Stripe fees in U.S. dollars. A completed coupon order counts as a rental or purchase. Revenue uses the discounted film price, including $0 for a complimentary order. Viewers make one payment. In marketplace checkout, Stream retains the optional tip after its share of any Stripe Tax Basic fee, and the tax to remit. Film revenue excludes both. Net revenue deducts the film’s confirmed Tax Basic fee share and Stripe’s recorded card processing fee when available, otherwise the standard U.S. domestic card estimate on the entire charge, and external payment adjustments attributed to the film. The estimate is rounded per payment. A signed `charge.updated` event or the viewer service’s background fee check replaces it with Stripe’s confirmed processing fee, even for an expired rental. An open dashboard refreshes its figures while estimates remain. Use Stripe for actual payouts and dispute adjustments. Starts are player-reported playback events. Repeat screenings count, while seeking, pausing, fetching media ranges and retrying the same event do not add views. Unpublishing removes the preview, blocks new orders and expires open Stripe checkouts. If Stripe is temporarily unreachable, the dashboard reports outstanding closures and Stream retries. Existing renters and buyers keep access under their original terms.
+Each film shows its own counts. **Overview** shows totals across your films for preview starts, paid plays, rental and purchase counts, film revenue, net revenue and Stripe fees in U.S. dollars. A completed coupon order counts as a rental or purchase. Revenue uses the discounted film price, including $0 for a complimentary order. Viewers make one payment. In marketplace checkout, Stream covers the additional card and tax calculation fees on optional tips. Stream holds tax for remittance. Film revenue excludes both. Net revenue deducts the film’s confirmed Tax Basic fee share and the film’s share of the recorded card processing fee when available, otherwise the standard U.S. domestic card estimate on the film price plus its sales tax, and external payment adjustments attributed to the film. The estimate is rounded per payment. A signed `charge.updated` event or the viewer service’s background fee check replaces it with Stripe’s confirmed processing fee, even for an expired rental. An open dashboard refreshes its figures while estimates remain. Use Stripe for actual payouts and dispute adjustments. Starts are player-reported playback events. Repeat screenings count, while seeking, pausing, fetching media ranges and retrying the same event do not add views. Unpublishing removes the preview, blocks new orders and expires open Stripe checkouts. If Stripe is temporarily unreachable, the dashboard reports outstanding closures and Stream retries. Existing renters and buyers keep access under their original terms.
 
 Under **Dashboard → Films → Details → Thumbnail**, choose a JPEG, PNG or WebP up to 8 MB. A 1920 × 1080 image fits the player. Preview its framing and save. You can adjust, replace or delete the image on the same card. Stream saves a JPEG with the crop settings at `stream-thumbnails/<film-id>.jpg` in the film’s bucket. Published embeds pick it up on reload. The server signs short-lived credentials for each write and read-only credentials for playback. [Cloudflare’s scoped R2 credentials](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/)
 
@@ -80,11 +98,13 @@ Under **Dashboard → Films → Details → Thumbnail**, choose a JPEG, PNG or W
 
 On the host, run `npm run invite -- --super-admin "Stream owner"` with the same `STREAM_STATE_DIR` and setup origin as the service. Open the private one-use link and select **Continue to Stream**. Reissue a link with the same name to return after the 12-hour session ends. The account is separate from filmmaker accounts, including a filmmaker with the same name.
 
-The read-only report at `/setup/admin` shows platform totals and a directory of filmmakers. Select a filmmaker to see their films, including titles with no sales. Platform tips appear separately from film revenue. Keep this invitation private.
+Keep the invitation private. At `/setup/admin`, the all-time overview and 30-day charts separate sales from Stream income. Select **Filmmaker net** to rank accounts by earnings, or **Stream income** to see whose sales brought in the most tips. Choose a filmmaker for the same report by film and program. **More columns** includes the fee breakdown and transfers to review.
+
+Stream income counts tips after tax and the extra fees Stream pays, grouped by the original payment date in UTC. We leave out tips with unconfirmed fees, refunds (including partial refunds), revoked access or unresolved or lost disputes. The tip rate measures how often viewers tipped at checkout, before adjustments. Free orders don’t count toward that rate. Filmmaker net includes recorded payment adjustments and may change as fees come in.
 
 ### Operator configuration
 
-In local development the setup and viewer services run on loopback and share a private SQLite database. The hosted pilot uses the [Cloudflare deployment](docs/origin-cloudflare.md). To expose a local rehearsal over HTTPS, terminate TLS ahead of the server, forward the original Host, and set `STREAM_PUBLIC_ORIGIN` to the exact HTTPS origin in both the service and invite CLI. Keep query strings, invitation links, form bodies and credentials out of proxy logs. Do not forward payment callbacks to the demo rental CLI.
+In local development the setup and viewer services run on loopback and share a private SQLite database. The hosted service uses the [Cloudflare deployment](docs/origin-cloudflare.md). To expose a local rehearsal over HTTPS, terminate TLS ahead of the server, forward the original Host, and set `STREAM_PUBLIC_ORIGIN` to the exact HTTPS origin in both the service and invite CLI. Keep query strings, invitation links, form bodies and credentials out of proxy logs. Do not forward payment callbacks to the demo rental CLI.
 
 | Setting | Purpose |
 | --- | --- |
@@ -100,11 +120,11 @@ In local development the setup and viewer services run on loopback and share a p
 
 Configure the platform for Accounts v2 merchant onboarding with a full Stripe Dashboard, direct charges and Stripe-managed fees and losses. Marketplace checkout also requests the recipient capability to receive transfers. Set Connect branding, enable networked onboarding to reuse eligible details, and configure collection of external payout details. The card stays available for explanation when the operator has not configured Connect. Storage and private previews work independently. [Stripe-hosted onboarding](https://docs.stripe.com/connect/hosted-onboarding?accounts-namespace=v2) · [Networked onboarding](https://docs.stripe.com/connect/networked-onboarding) · [Existing Standard accounts](https://docs.stripe.com/connect/oauth-standard-accounts)
 
-Stream uses the U.S. platform’s self-serve Connect countries for filmmaker payouts. Settings and the FAQ show the [same country list used by onboarding](src/payout-countries.js). Stripe must confirm the account’s business country and enable its capabilities before publication and each new checkout. A filmmaker’s payout is their own sales proceeds after fees. They keep their film rights. Viewer checkout runs in USD. The hosted pilot processes live payments and local rehearsals use Stripe’s sandbox. [Stripe cross-border payouts](https://docs.stripe.com/connect/connect-cross-border-payouts)
+Stream uses the U.S. platform’s self-serve Connect countries for filmmaker payouts. Settings and the FAQ show the [same country list used by onboarding](src/payout-countries.js). Stripe must confirm the account’s business country and enable its capabilities before publication and each new checkout. A filmmaker’s payout is their own sales proceeds after fees. They keep their film rights. Viewer checkout runs in USD. The hosted service processes live payments and local rehearsals use Stripe’s sandbox. [Stripe cross-border payouts](https://docs.stripe.com/connect/connect-cross-border-payouts)
 
 To start Stripe setup over, open **Settings → Payments**. Select **Reset Stripe connection**, review the named seller and mode, and confirm. New sales on published films resume when a connected account is ready. Unfinished checkouts on the old account are closed. Settled orders keep their original seller, payment history and viewer access. Reset changes Stream’s active connection. The filmmaker can manage provider authorizations separately in Stripe.
 
-The setup cards come from Admin Shell **0.20.1** in the pinned `dust-wave-platform` submodule. Stream owns the filmmaker sessions, rights records, provider calls and media checks. To run the form rehearsal, install Chromium with `npx playwright install chromium` and run `npm run check:setup`. This browser rehearsal uses simulated provider responses, real forms and the private preview renderer. The sandbox sale commands below contact Stripe and create test payments. [Cloudflare R2 credentials](https://developers.cloudflare.com/r2/api/tokens/) · [Cloudflare uploads](https://developers.cloudflare.com/r2/objects/upload-objects/)
+The setup cards come from Admin Shell **0.21.0** in the pinned `dust-wave-platform` submodule. Stream owns the filmmaker sessions, rights records, provider calls and media checks. To run the form rehearsal, install Chromium with `npx playwright install chromium` and run `npm run check:setup`. This browser rehearsal uses simulated provider responses, real forms and the private preview renderer. The sandbox sale commands below contact Stripe and create test payments. [Cloudflare R2 credentials](https://developers.cloudflare.com/r2/api/tokens/) · [Cloudflare uploads](https://developers.cloudflare.com/r2/objects/upload-objects/)
 
 ## Public viewer checkout in a Stripe sandbox
 
@@ -131,13 +151,13 @@ Marketplace checkout takes one payment for the film, optional tip and applicable
 
 For eligible New Mexico viewing addresses, Stream uses the pinned shared tax calculator and Stripe manual rates for the whole order. Automatic Stripe Tax handles other locations and unresolved addresses. Set `STREAM_NM_MANUAL_TAX=0` to revert new marketplace orders to automatic tax. [New Mexico gross receipts tax for Stream](docs/new-mexico-grt.md)
 
-The platform charges the viewer and transfers the film price less card processing and the film’s share of the actual Tax Basic fee to the saved filmmaker account. The transfer is linked to the original charge. A delayed fee or failed transfer is retried without charging the viewer again. Review transfers affected by an external payment adjustment in the operator dashboard and reconcile them in Stripe. When automatic tax is used, Stripe Tax Basic’s Checkout fee is separate from card processing and applies to the full payment where registered. Stream keeps a ledger of the film price, tip, tax included in the tip, total tax and final charge. [Stripe marketplace payments](https://docs.stripe.com/tax/tax-for-marketplaces) · [Stripe Tax pricing](https://stripe.com/tax/pricing)
+The platform charges the viewer and transfers the film price less its share of card processing and the actual Tax Basic fee to the saved filmmaker account. The transfer is linked to the original charge. A delayed fee or failed transfer is retried without charging the viewer again. Review transfers affected by an external payment adjustment in the operator dashboard and reconcile them in Stripe. When automatic tax is used, Stripe Tax Basic’s Checkout fee is separate from card processing and applies to the full payment where registered. Stream keeps a ledger of the film price, tip, tax included in the tip, total tax and final charge. [Stripe marketplace payments](https://docs.stripe.com/tax/tax-for-marketplaces) · [Stripe Tax pricing](https://stripe.com/tax/pricing)
 
 ### Reconcile Tax Basic fees
 
-For new automatic-tax marketplace orders the viewer gets access when payment is verified. The transfer worker waits for the card fee and the actual Tax Basic fee. The film’s share is the fee times the film line’s tax-inclusive total divided by the full charge, rounded to the nearest cent. The remainder belongs to the tip. Eligible New Mexico orders using manual rates bypass Tax Basic. For every automatic-tax order, even when the viewer owes no tax, reconcile the Stripe fee. Orders already opened before this change keep their original payout terms.
+For new automatic-tax marketplace orders the viewer gets access when payment is verified. The transfer worker waits for the card fee and the actual Tax Basic fee. For standard pricing we calculate both fees on the film and its sales tax alone. Stream pays the difference between those fees and the full charge’s fees, including rounding. See [fee allocation](docs/stripe-pilot-operations.md#platform-tip-fees) for custom rates and historical orders. Eligible New Mexico orders using manual rates bypass Tax Basic. For every automatic-tax order, even when the viewer owes no tax, reconcile the Stripe fee. Orders already opened before this change keep their original payout terms.
 
-Use the viewer process’s `STREAM_STATE_DIR` and the Stripe platform account ID. In Stripe, export the **itemized Fees report** by incurred date, including product, feature name, amount, currency, incurred-by ID and balance transaction ID. Use the account’s report or an organization report with account IDs. Use synthetic report rows for local rehearsals. The hosted pilot retrieves live fee reports from Stripe and exposes unresolved fees in the operator dashboard.
+Use the viewer process’s `STREAM_STATE_DIR` and the Stripe platform account ID. In Stripe, export the **itemized Fees report** by incurred date, including product, feature name, amount, currency, incurred-by ID and balance transaction ID. Use the account’s report or an organization report with account IDs. Use synthetic report rows for local rehearsals. The hosted service retrieves live fee reports from Stripe and exposes unresolved fees in the operator dashboard.
 
 ```sh
 npm run tax:fees -- pending acct_PLATFORM
@@ -264,16 +284,18 @@ Use a supported Node version from `package.json` and install FFmpeg with ffprobe
 git submodule update --init --recursive
 npm ci --ignore-scripts
 npm audit --audit-level=high
-npx playwright install chromium
+npx playwright install chromium firefox webkit
 STREAM_SCREENING_BROWSER=1 npm test
 npm run check:edge
 npm run check:quality
+STREAM_BROWSER_ENGINE=firefox npm run check:quality
+STREAM_BROWSER_ENGINE=webkit npm run check:quality
 npm run check:setup
 npm run fixture
 npm run check:viewer-checkout
 ```
 
-CI uses the runner’s Chrome via `STREAM_BROWSER_CHANNEL=chrome`. The quality check runs axe, keyboard checks and overflow checks at 320, 768 and 1280 CSS pixels. [Release checks and manual coverage](docs/release-evidence/v0.2.0.md) describe what remains to verify on devices.
+CI uses the runner’s Chrome for the full rehearsal. Chrome, Firefox and WebKit check 26 views at 320, 768 and 1280 CSS pixels, including 200% text, keyboard use, reduced motion, axe rules and public link previews. The edge check verifies the production sitemap, response headers, built assets and session boundaries with disposable data. [Release checks and manual coverage](docs/release-evidence/v0.3.0.md) explain what still needs a device or provider account.
 
 ### Optional downloader check
 
@@ -302,7 +324,7 @@ node scripts/check-safari-manual.js
 
 Scan the QR image at the path the command prints. In ordinary iPhone Safari, tap **Play rental**, then **Play 10-second preview**. The test switches the films after the preview ends. Repeat the two taps and wait for the completion message. The invitation is single-use, lasts ten minutes, and exercises only the synthetic fixtures. The relay keeps the receipts on the player side and closes after the test. The Mac saves the frame comparisons and the preview endpoint in the evidence directory. This local HTTP fixture test can run with the iPhone’s Developer Mode off.
 
-## Hosted pilot
+## Hosted service
 
 The production filmmaker workspace uses **streamyourfilm.com**. Published film and program embeds use **watch.streamyourfilm.com**. Both hostnames belong to the same Cloudflare Worker. A SQLite-backed Durable Object stores live accounts, payment records and filmmaker agreement receipts. The media service runs in a separate Cloudflare Container and reads originals from each filmmaker’s R2 bucket. Filmmakers sign up on the main domain and connect a private bucket and a live Stripe account before publishing a paid film. [Public workspace](https://streamyourfilm.com/) · [Deployment and recovery](docs/origin-cloudflare.md)
 

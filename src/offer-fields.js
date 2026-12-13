@@ -20,6 +20,15 @@ export function programOfferSummary({ prices, rentalHours }) {
   return offers.join(' · ') || 'No rental or download offered';
 }
 
+export function watermarkSetting(label, name, enabled = false) {
+  return `<div class="watermark-setting"><label>${label}
+    <select name="${name}">
+      <option value="off"${enabled ? '' : ' selected'}>Off</option>
+      <option value="on"${enabled ? ' selected' : ''}>On</option>
+    </select>
+  </label></div>`;
+}
+
 export function priceFields(film, program = false) {
   const prices = filmPrices(film.prices) ?? { rent: null, buy: null };
   const maxPreview = maxPreviewSeconds(film.duration);
@@ -32,12 +41,7 @@ export function priceFields(film, program = false) {
         <label>Purchase (USD) <input type="number" name="buyPrice" min="0.50" max="999999.99" step="0.01" inputmode="decimal" value="${usdInput(prices.buy)}"></label>
         <label>Free preview (seconds) <input type="number" name="previewSeconds" min="0" max="${maxPreview}" step="1" required value="${savedPreviewSeconds(film.previewSeconds, film.duration)}"></label>
       </div>
-      <div class="watermark-setting"><label>Rental screener watermark
-        <select name="screenerWatermark">
-          <option value="off"${film.screenerWatermark !== true ? ' selected' : ''}>Off</option>
-          <option value="on"${film.screenerWatermark === true ? ' selected' : ''}>On</option>
-        </select>
-      </label></div>
+      ${watermarkSetting('Rental screener watermark', 'screenerWatermark', film.screenerWatermark === true)}
     </div>
   </fieldset>`;
 }

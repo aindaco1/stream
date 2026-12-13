@@ -41,9 +41,30 @@ export function processingFee(order, charge, total = orderTotal(order), applicat
 
 // The tip already includes its tax. The rest of the viewer's charge belongs to
 // the film line. Round the film share once and leave the remainder on the tip.
-export function filmTaxFeeShare(fee, charged, tip) {
+export function filmTaxFeeShare(fee, charged, tip, coverTip = false) {
   if (![fee, charged, tip].every(n => Number.isSafeInteger(n) && n >= 0) ||
       charged === 0 || tip > charged || fee > charged) throw new RangeError('Invalid tax fee allocation.');
+  if (coverTip) return filmShare(fee, charged, tip, standardTaxFee, 0);
   const denominator = BigInt(charged);
   return Number((2n * BigInt(fee) * BigInt(charged - tip) + denominator) / (2n * denominator));
+}
+
+// Work in cents. Compare two rounded charges, since rounding the tip alone
+// can leave the filmmaker a cent short. The fixed card fee is paid only once.
+export const standardCardFee = total => Math.round(total * 29 / 1000) + 30;
+export const standardTaxFee = total => Math.round(total * 5 / 1000);
+
+function filmShare(fee, charged, tip, standard, fixed) {
+  if (!tip) return fee;
+  if (fee === standard(charged)) return standard(charged - tip);
+  // With custom pricing we only know the combined fee. Allocate the variable
+  // portion by value and let Stream absorb any fractional cent.
+  const variable = Math.max(0, fee - fixed);
+  return fee - Number((BigInt(variable) * BigInt(tip) + BigInt(charged - 1)) / BigInt(charged));
+}
+
+export function tipCardFee(order, charged, fee) {
+  if (order.tipCardFeeCents == null) return null; // Preserve earlier checkout terms.
+  fee ??= standardCardFee(charged);
+  return fee - filmShare(fee, charged, order.tipAmount, standardCardFee, 30);
 }

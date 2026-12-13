@@ -1,6 +1,15 @@
+import './chart.js';
+
 // Only refresh the figures. A filmmaker may be editing a price or watching a preview.
 const overview = document.querySelector('[data-report="overview"]');
-if (overview?.hasAttribute('data-pending-fees')) {
+const progress = document.querySelectorAll('[data-guest-progress], [data-group-progress]');
+const localDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+function localize(row) {
+  const time = row.querySelector('time');
+  if (time) time.textContent = localDate.format(new Date(time.dateTime));
+}
+progress.forEach(localize);
+if (progress.length || overview?.hasAttribute('data-pending-fees')) {
   const csrf = document.querySelector('input[name="csrf"]').value;
   let timer, busy = false, finished = false;
   function schedule(delay = 30000) {
@@ -16,6 +25,14 @@ if (overview?.hasAttribute('data-pending-fees')) {
       if (response.status === 401) finished = true;
       if (!response.ok || response.headers.get('X-Stream-Analytics') !== '1') return;
       const update = new DOMParser().parseFromString(await response.text(), 'text/html');
+      for (const row of progress) {
+        const attr = row.hasAttribute('data-group-progress') ? 'data-group-progress' : 'data-guest-progress';
+        const fresh = update.querySelector('[' + attr + '="' + CSS.escape(row.getAttribute(attr)) + '"]');
+        if (!fresh) { row.replaceChildren(); continue; }
+        localize(fresh);
+        if (row.innerHTML !== fresh.innerHTML) row.replaceChildren(...fresh.childNodes);
+      }
+      if (progress.length) return;
       const alert = document.querySelector('[data-transfer-alert]');
       const freshAlert = update.querySelector('[data-transfer-alert]');
       if (alert && freshAlert && alert.innerHTML !== freshAlert.innerHTML) alert.replaceChildren(...freshAlert.childNodes);
@@ -38,17 +55,23 @@ if (overview?.hasAttribute('data-pending-fees')) {
           const values = node => Array.from(node.querySelectorAll('[data-value]'), bar => bar.dataset.value).join('|');
           if (part.dataset.overviewPart === 'history' && values(current) === values(part) &&
               current.querySelector('.revenue-ranking')?.innerHTML === part.querySelector('.revenue-ranking')?.innerHTML) continue;
+          const plots = [...current.querySelectorAll('.chart-plot')];
+          const focused = plots.indexOf(document.activeElement);
           current.replaceChildren(...part.childNodes);
+          if (focused >= 0) current.querySelectorAll('.chart-plot')[focused]?.focus({preventScroll:true});
         }
         const oldNote = card.querySelector('.net-calculation'), newNote = fresh.querySelector('.net-calculation');
         if (oldNote) oldNote.remove();
         if (newNote) card.querySelector('.analytics-breakdown').append(newNote);
         card.toggleAttribute('data-pending-fees', fresh.hasAttribute('data-pending-fees'));
       }
-      for (const row of update.querySelectorAll('[data-report-row]')) {
-        const existing = document.querySelector('[data-report-row="' + CSS.escape(row.dataset.reportRow) + '"]');
-        if (!existing || existing.cells.length !== row.cells.length) continue;
-        for (let i = 1; i < row.cells.length; i++) existing.cells[i].textContent = row.cells[i].textContent;
+      // Fee confirmation can change the directory's rank and page membership.
+      const directory = document.querySelector('[data-directory]');
+      const rows = update.querySelector('[data-directory]');
+      if (directory && rows && directory.innerHTML !== rows.innerHTML) {
+        const focused = document.activeElement.closest('[data-report-row]')?.dataset.reportRow;
+        directory.replaceChildren(...rows.childNodes);
+        if (focused) directory.querySelector('[data-report-row="' + CSS.escape(focused) + '"] a')?.focus({preventScroll:true});
       }
       finished = !overview.hasAttribute('data-pending-fees');
     } catch { /* Retry when the dashboard is visible and connected again. */ }

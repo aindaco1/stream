@@ -4,14 +4,15 @@ import { escapeHtml as h } from './film-embed.js';
 
 const dayMs = 86400000;
 const dayKey = (time) => new Date(time).toISOString().slice(0, 10);
+const sampleCutoff = () => dayKey(Date.now() - 7 * dayMs);
 function audienceWindow(owner, title, rev, kind, days) {
-  const kinds = kind === 'paid' ? ['rent', 'buy'] : [kind];
+  const kinds = kind === 'paid' ? ['rent', 'buy'] : kind === 'screener' ? ['screener', 'open'] : [kind];
   return {
     where: ' WHERE owner=? AND title=? AND rev=? AND kind IN (' + kinds.map(() => '?').join(',') + ') AND day>=?',
     args: [owner, title, rev, ...kinds, dayKey(Date.now() - (days - 1) * dayMs)]
   };
 }
-const empty = () => ({
+export const emptyAudience = () => ({
   visits: 0,
   admissions: 0,
   starts: 0,
@@ -22,7 +23,7 @@ const empty = () => ({
   startup: 0,
   bins: {}
 });
-function add(total, value) {
+export function addAudience(total, value) {
   for (const key of ['visits', 'admissions', 'starts', 'seconds', 'complete', 'stalls', 'failed', 'startup'])
     total[key] += value[key] || 0;
   for (const [i, count] of Object.entries(value.bins)) total.bins[i] = (total.bins[i] || 0) + count;
@@ -38,10 +39,11 @@ function metrics(v) {
     bins: Object.fromEntries(v.bins.map((i) => [i, 1]))
   };
 }
-export function audienceStore(db, transaction) {
+export function audienceStore(db, transaction, recordSharedProgress) {
   db.exec(`CREATE TABLE IF NOT EXISTS audience_samples(owner TEXT,title TEXT,rev TEXT,kind TEXT,day TEXT,id TEXT,recipient TEXT,report TEXT,
     PRIMARY KEY(owner,title,rev,kind,id));
     CREATE INDEX IF NOT EXISTS audience_days ON audience_samples(day,owner,title,rev,kind);
+    CREATE INDEX IF NOT EXISTS audience_open_session ON audience_samples(id) WHERE kind='open';
     CREATE TABLE IF NOT EXISTS audience_program_sessions(owner TEXT,title TEXT,rev TEXT,kind TEXT,day TEXT,id TEXT,PRIMARY KEY(owner,title,rev,kind,id));
     CREATE INDEX IF NOT EXISTS program_session_age ON audience_program_sessions(day);
     CREATE TABLE IF NOT EXISTS audience_program_daily(owner TEXT,title TEXT,rev TEXT,kind TEXT,day TEXT,n INTEGER,PRIMARY KEY(owner,title,rev,kind,day));
@@ -49,29 +51,65 @@ export function audienceStore(db, transaction) {
       PRIMARY KEY(owner,title,rev,day,member));
     CREATE TABLE IF NOT EXISTS audience_daily(owner TEXT,title TEXT,rev TEXT,kind TEXT,day TEXT,total TEXT,PRIMARY KEY(owner,title,rev,kind,day));`);
   const sql = (s) => db.prepare(s);
+  // On shared links a pause can outlast the seven-day samples. Keep only the
+  // counters already credited to this admission, never its timeline.
+  function recordOpen(owner, title, rev, session, {link, device, film, revision}, report) {
+    const browser = createHash('sha256').update(device).digest('hex');
+    const row = sql(`SELECT v.duration,d.counted FROM screening_versions v JOIN screening_links l ON l.owner=v.owner
+      JOIN screening_devices d ON d.link=l.id AND d.device=? AND d.session=? AND d.admittedUntil>?
+      WHERE l.id=? AND l.owner=? AND l.film=? AND l.revision=? AND l.restricted=0 AND l.state='active' AND l.deadline>?
+      AND v.film=? AND v.revision=?`).get(browser, session, Date.now(), link, owner, title.split('/')[0], rev, Date.now(), film, revision);
+    if (!row?.duration || Math.abs(report.duration - Math.ceil(row.duration)) > 1) return false;
+    // Use the pinned cut for the same completion threshold in both reports.
+    report.duration = Math.ceil(row.duration);
+    report.covered = Math.min(report.duration, report.covered);
+    const counted = JSON.parse(row.counted || '{}');
+    const last = counted[film];
+    if (last && (report.seq <= last.seq || report.seconds < last.seconds || report.covered < last.covered ||
+        report.startup === null)) return false;
+    if (report.startup === null) return !report.seconds && !report.covered;
+    const first = !row.counted;
+    const seconds = report.seconds - (last?.seconds ?? 0);
+    const threshold = report.duration * .9;
+    const complete = report.covered >= threshold && (last?.covered ?? 0) < threshold;
+    if (first || seconds || complete)
+      sql(`INSERT INTO screening_link_daily(link,day,film,starts,seconds,complete) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(link,day,film) DO UPDATE SET starts=starts+excluded.starts,
+          seconds=seconds+excluded.seconds,complete=complete+excluded.complete`)
+        .run(link, dayKey(Date.now()), film, Number(first), seconds, Number(complete));
+    const day = last?.day ?? dayKey(Date.now());
+    counted[film] = {day, seq:report.seq, seconds:report.seconds, covered:report.covered};
+    sql('UPDATE screening_devices SET counted=? WHERE link=? AND device=?').run(JSON.stringify(counted), link, browser);
+    // Once this start has rolled into daily totals, credit only the difference.
+    if (day < sampleCutoff() && sql(`UPDATE audience_daily SET total=json_set(total,
+        '$.seconds',json_extract(total,'$.seconds')+?, '$.complete',json_extract(total,'$.complete')+?)
+        WHERE owner=? AND title=? AND rev=? AND kind='open' AND day=?`)
+      .run(seconds, Number(complete), owner, title, rev, day).changes) return 'archived';
+    return true;
+  }
   function funnel(owner, title, rev, day) {
     return sql(
       'SELECT visits,admissions FROM screening_funnel WHERE owner=? AND film=? AND revision=? AND day=?'
     ).get(owner, title, rev, day);
   }
   function archive() {
-    const cutoff = dayKey(Date.now() - 7 * dayMs);
+    const cutoff = sampleCutoff();
     sql(
       'INSERT OR REPLACE INTO audience_program_daily SELECT owner,title,rev,kind,day,COUNT(*) FROM audience_program_sessions WHERE day<? GROUP BY owner,title,rev,kind,day'
     ).run(cutoff);
     sql('DELETE FROM audience_program_sessions WHERE day<?').run(cutoff);
     const groups = sql(
       'SELECT DISTINCT owner,title,rev,kind,day FROM audience_samples WHERE day<? LIMIT 8'
-    ).all(dayKey(Date.now() - 7 * dayMs));
+    ).all(cutoff);
     for (const { owner, title, rev, kind, day } of groups) {
       const args = [owner, title, rev, kind, day];
       const rows = sql(
         'SELECT recipient,report FROM audience_samples WHERE owner=? AND title=? AND rev=? AND kind=? AND day=?'
       ).all(...args);
       if (kind !== 'screener' || new Set(rows.map((r) => r.recipient).filter(Boolean)).size >= 10) {
-        const total = empty();
+        const total = emptyAudience();
         if (kind === 'screener') Object.assign(total, funnel(owner, title, rev, day));
-        for (const row of rows) add(total, metrics(JSON.parse(row.report)));
+        for (const row of rows) addAudience(total, metrics(JSON.parse(row.report)));
         sql('INSERT OR REPLACE INTO audience_daily VALUES(?,?,?,?,?,?)').run(...args, JSON.stringify(total));
       }
       sql('DELETE FROM audience_samples WHERE owner=? AND title=? AND rev=? AND kind=? AND day=?').run(
@@ -118,13 +156,13 @@ export function audienceStore(db, transaction) {
     },
     audienceCleanupDue() {
       return Boolean(
-        sql('SELECT 1 FROM audience_samples WHERE day<? LIMIT 1').get(dayKey(Date.now() - 7 * dayMs))
+        sql('SELECT 1 FROM audience_samples WHERE day<? LIMIT 1').get(sampleCutoff())
       );
     },
     pruneAudience() {
       transaction(archive);
     },
-    recordAudience(owner, title, rev, kind, id, raw, recipient = null) {
+    recordAudience(owner, title, rev, kind, id, raw, recipient = null, screening) {
       if (
         !['preview', 'rent', 'buy', 'screener'].includes(kind) ||
         !/^[a-zA-Z0-9_-]{16,80}$/.test(id) ||
@@ -165,7 +203,15 @@ export function audienceStore(db, transaction) {
         bins: [...new Set(v.bins)]
       };
       return transaction(() => {
-        return Boolean(
+        const session = createHash('sha256').update(id).digest('hex');
+        // Only the screening server can supply link context. A missing email
+        // alone never reclassifies older or invited playback as open.
+        if (kind === 'screener' && screening && !recipient) {
+          const accepted = recordOpen(owner, title, rev, id, screening, report);
+          if (accepted !== true) return accepted === 'archived';
+          kind = 'open';
+        }
+        const accepted = Boolean(
           sql(`INSERT INTO audience_samples VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(owner,title,rev,kind,id)
           DO UPDATE SET report=excluded.report WHERE json_extract(excluded.report,'$.seq')>json_extract(audience_samples.report,'$.seq')`).run(
             owner,
@@ -173,11 +219,13 @@ export function audienceStore(db, transaction) {
             rev,
             kind,
             dayKey(Date.now()),
-            createHash('sha256').update(id).digest('hex'),
+            session,
             recipient,
             JSON.stringify(report)
           ).changes
         );
+        if (accepted && kind === 'screener' && screening) recordSharedProgress(screening, id, report);
+        return accepted;
       });
     },
     audienceReport(owner, title, rev, kind, days) {
@@ -185,10 +233,11 @@ export function audienceStore(db, transaction) {
       return transaction(() => {
         archive();
         const {where, args} = audienceWindow(owner, title, rev, kind, days);
-        const result = empty();
-        for (const row of sql('SELECT total FROM audience_daily' + where).all(...args))
-          add(result, JSON.parse(row.total));
-        const rows = sql('SELECT day,recipient,report FROM audience_samples' + where).all(...args);
+        const result = emptyAudience();
+        const open = emptyAudience();
+        for (const row of sql('SELECT kind,total FROM audience_daily' + where).all(...args))
+          addAudience(row.kind === 'open' ? open : result, JSON.parse(row.total));
+        const rows = sql('SELECT kind,day,recipient,report FROM audience_samples' + where).all(...args);
         const cohorts = new Map();
         for (const row of rows) {
           if (!cohorts.has(row.day)) cohorts.set(row.day, new Set());
@@ -202,8 +251,19 @@ export function audienceStore(db, transaction) {
             result.admissions += counts?.admissions || 0;
           }
         for (const row of rows)
-          if (kind !== 'screener' || (row.day < dayKey(Date.now()) && cohorts.get(row.day).size >= 10))
-            add(result, metrics(JSON.parse(row.report)));
+          if (row.kind !== 'screener' || (row.day < dayKey(Date.now()) && cohorts.get(row.day).size >= 10))
+            addAudience(row.kind === 'open' ? open : result, metrics(JSON.parse(row.report)));
+        if (kind === 'screener') {
+          const counts = sql(`SELECT sum(d.visits) visits,sum(d.admissions) admissions
+            FROM screening_link_daily d JOIN screening_links l ON l.id=d.link
+            WHERE l.owner=? AND l.film=? AND l.revision=? AND d.day>=? AND d.film=''`)
+            .get(owner, title, rev, dayKey(Date.now() - (days - 1) * dayMs));
+          open.visits = counts.visits ?? 0;
+          open.admissions = counts.admissions ?? 0;
+          addAudience(result, open);
+          // A small group can see totals without revealing a single viewer's timeline.
+          if (open.starts && open.starts < 10) result.bins = {};
+        }
         return result;
       });
     }
@@ -251,7 +311,7 @@ function clock(seconds) {
 }
 
 function retentionChart(r, duration, scene) {
-  if (!r.starts || !duration) return '';
+  if (!r.starts || !duration || !Object.keys(r.bins).length) return '';
   let largest = 0, selected = 0;
   const interval = 15;
   const end = clock(Math.round(duration));
@@ -299,6 +359,8 @@ function viewingReport(r, duration, scene, showAdmissions) {
     ${retentionChart(r, duration, scene)}`;
 }
 
+const screeningHint = '<p class="hint">Links without a guest list count right away. Retention needs at least 10 starts. For email invitations, we include each title after the UTC day ends if at least 10 invited guests watched it that day.</p>';
+
 export function audiencePage(store, owner, film, params) {
   const {kind, days, form} = reportFilters(film.id, params, 'screener');
   const revisions = [...new Set([film.revision, ...store.audienceRevisions(owner, film.id)].filter(Boolean))];
@@ -314,7 +376,7 @@ export function audiencePage(store, owner, film, params) {
       : 15 * (1 + Math.max(-1, ...Object.keys(r.bins).map(Number)));
   return `<section class="section-stack audience-report">
     ${form('Film revision', cuts, revision)}
-    ${kind === 'screener' ? '<p class="hint">We show results after each day ends in UTC, and only if this cut had at least ten verified recipients that day.</p>' : ''}
+    ${kind === 'screener' ? screeningHint : ''}
     ${viewingReport(r, duration, revision === film.revision ? film : null, kind === 'screener')}
   </section>`;
 }
@@ -401,5 +463,5 @@ export function programAudiencePage(store, owner, program, params) {
       </section>`;
     }
   }
-  return `<section class="section-stack audience-report">${form(privateReport ? 'Saved lineup' : 'Published edition', lineups, revision, selected)}${privateReport && edition ? '<p class="hint">We show results after each day ends in UTC. Each title needs at least ten verified recipients that day. A dash means there\'s no data we can show.</p>' : ''}${results}</section>`;
+  return `<section class="section-stack audience-report">${form(privateReport ? 'Saved lineup' : 'Published edition', lineups, revision, selected)}${privateReport && edition ? screeningHint : ''}${results}</section>`;
 }

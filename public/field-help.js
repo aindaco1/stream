@@ -3,7 +3,7 @@ const fieldHelp = {
   rentPrice: 'Enter the price for one rental, at least $0.50. Leave it blank if you don\'t want to offer rentals.',
   rentalHours: 'The clock starts at checkout, even if the viewer waits to watch. Choose 1 to 720 hours. For a weekend rental, try 48 hours.',
   previewSeconds: 'Try 10 seconds, or enter 0 to show the price right away. You can show up to 180 seconds free. Leave at least one second of the video after the preview.',
-  screenerWatermark: 'A code tied to the rental appears for four seconds each minute. This setting doesn\'t apply to private screening links.',
+  screenerWatermark: 'A code tied to the rental appears for four seconds each minute. For private screenings, choose a watermark when you create the link.',
   synopsis: 'What\'s the film about? A sentence or two usually fits beside the player.',
   byline: 'Whose name goes after "A film by"? Leave this blank if you\'d rather put the director in Credits.',
   curator: 'Who put the program together? These names appear after "Curated by" on the poster. Each film keeps its own director credit.',
@@ -47,9 +47,10 @@ function explanation(control) {
     return {
       label: 'Give the link a name you\'ll recognize, such as Festival jury or Press preview.',
       password: 'Viewers need this password in addition to any email verification. Share it separately from the link.',
-      emails: 'Enter up to 100 addresses, separated by commas or spaces. Each person will need a code sent to that address.',
+      emails: 'Add up to 100 addresses. Press comma, space or Enter after each one, or paste a list. Guests verify their email before watching.',
       days: 'The link expires this many days after you create it. Choose 1 to 365 days.',
       limit: 'Each time someone starts a new screening, it counts once. Leave this blank for unlimited screenings until the link expires.',
+      watermark: 'A short code appears in the picture for four seconds each minute. Invite people by email to give each address its own code. Otherwise everyone using this link sees the same code.',
       scope: 'If you enter 3, do you mean three screenings total or three per person? To set a limit per person, enter their email addresses.'
     }[control.name];
   }

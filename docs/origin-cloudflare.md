@@ -1,10 +1,10 @@
 # Stream on Cloudflare
 
-**0.2.0 is pending approval.** Follow the [release and rollback checklist](release-evidence/v0.2.0.md) for the full pilot. The signup-only configuration is for initial provisioning. Deploying it over the full service would remove media routes. Keep the original namespace, vault and payment mode throughout the upgrade.
+Follow the [release and rollback checklist](release-evidence/v0.3.0.md) for the hosted service. The signup-only configuration is for initial provisioning. Deploying it over the full service would remove media routes. Keep the original namespace, vault and payment mode throughout the upgrade.
 
 Both deployment configurations use the same Worker, public hostnames and SQLite-backed Durable Object. The object named `pilot-live` owns signups, sessions, encrypted R2 credentials, publications and payments. Its vault key is a stable Worker secret. Filmmakers keep their films in their own R2 buckets.
 
-## Publish the workspace
+## Configure the workspace
 
 From a clean Stream checkout with its pinned submodule and supported Node version, run `npm ci`. Set Cloudflare secrets with `npx wrangler secret put NAME --config wrangler.edge.jsonc`. Keep an encrypted recovery copy of the vault key and viewer signing key in the operator's secret manager. Generate independent 32-byte base64url values using a password manager or cryptographic random generator.
 
@@ -15,7 +15,7 @@ From a clean Stream checkout with its pinned submodule and supported Node versio
 | RESEND_API_KEY, STREAM_RECOVERY_FROM | Sending key and verified sender |
 | STREAM_ADMIN_EMAIL | Operator email for the separate admin login |
 
-Run `npx wrangler deploy --config wrangler.edge.jsonc` to publish signup, sign-in, the agreement and FAQ. Open the public home and verify a real email sign-in. Check both the filmmaker and admin paths. During this phase the viewing hostname returns an explicit temporary-unavailable response.
+For the running service, deploy [the full app](#enable-the-full-app). The separate `wrangler.edge.jsonc` deployment is only for first-time provisioning before a media container exists. It serves signup, sign-in, the agreement and FAQ, and leaves uploads and the viewing hostname unavailable.
 
 ## Enable the full app
 
@@ -29,7 +29,7 @@ The full configuration requires Workers Paid and Cloudflare Containers with a Li
 | STRIPE_CONNECT_SECRET_KEY, STRIPE_CONNECT_PUBLISHABLE_KEY | Matching live platform keys |
 | STRIPE_CONNECT_WEBHOOK_SECRET, STRIPE_PLATFORM_WEBHOOK_SECRET | Distinct signing secrets for the live connected-account and platform destinations |
 | STRIPE_CONNECT_CLIENT_ID | Live Connect client ID for the existing-account OAuth path |
-| VIMEO_CLIENT_ID, VIMEO_CLIENT_SECRET | Optional OAuth client for [Vimeo import](#vimeo-import) |
+| STREAM_VIMEO_ENABLED, VIMEO_CLIENT_ID, VIMEO_CLIENT_SECRET | Opt-in switch and OAuth client for [Vimeo import](#vimeo-import) |
 | CLOUDFLARE_OAUTH_CLIENT_ID, CLOUDFLARE_OAUTH_CLIENT_SECRET | Optional Stream OAuth client for read-only R2 usage reporting |
 | STREAM_SALES_TERRITORIES | Approved sales territories. Use `closed` while configuring checkout. An unset value also closes new sales. |
 
@@ -43,15 +43,29 @@ Only the two public application ports receive viewer traffic. The Worker makes a
 
 Cloudflare's SQLite Durable Objects support 30 days of point-in-time recovery. Record a recovery bookmark before a schema change, and preserve the namespace ID and exact vault key across deployments. A restored financial ledger can predate real Stripe charges or transfers. Close new sales, stop reconciliation while recovering, compare Stripe's records with the restored ledger, and reconcile outstanding grants and transfers before reopening. Rolling back to the previously working full release keeps existing buyers' playback and download routes. The edge-only deployment supports sign-in and omits playback.
 
-Measure cold startup, throttled queues, media errors and service duration on the production instance. Configure a Workers usage notification for the operator. Containers bill provisioned memory and disk while running, plus active CPU and eligible egress. The 2-GiB, 1-vCPU instance and the short idle timeout are sized for a small pilot.
+Measure cold startup, throttled queues, media errors and service duration on the production instance. Configure a Workers usage notification for the operator. Containers bill provisioned memory and disk while running, plus active CPU and eligible egress. The 2-GiB, 1-vCPU instance and the short idle timeout are sized for light traffic.
 
 [Cloudflare Containers pricing](https://developers.cloudflare.com/containers/platform/pricing/) · [Container lifecycle and temporary disk](https://developers.cloudflare.com/containers/concepts/) · [Private Worker bindings from a container](https://developers.cloudflare.com/containers/configuration/workers-connections/) · [Durable Object point-in-time recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#point-in-time-recovery-api)
 
+## Public pages and sharing
+
+The Worker serves the home page, FAQ, current terms, privacy policy and subprocessor list. Their canonical URLs use the fixed public origin. Build the asset directory with `node scripts/edge-assets.js` before testing the Worker. Include [the sharing image](../public/stream-social.png) in the asset manifest. The signed-in header loads separately. Keep credentials, invitation URLs, personal reports and archived agreement editions out of previews, shared caches and the sitemap.
+
+Follow the [tip fee cutover](stripe-pilot-operations.md#platform-tip-fees) before changing versions. Preserve earlier agreements, admissions and paid orders. An older screening session can require the original invitation once to enroll its browser key.
+
+## Verify self-service signup
+
+Open `/admin/sign-up` with a new filmmaker email. Confirm that the agreement link matches the version in the form, then open the emailed link. The account should open in Settings without an operator invitation. Verify that Storage offers the R2 bucket guide and Payments offers both new and existing Stripe accounts. Confirm the filmmaker can upload a film and share a private screening before connecting Stripe. A paid offer still requires Stripe verification. Keep the named production Worker and Durable Objects intact when updating copy or agreement editions.
+
 ## Vimeo import
 
-Register the operator’s Vimeo app for the filmmaker workspace callback `https://streamyourfilm.com/setup/vimeo/callback`. For a rehearsal, register the corresponding local workspace callback. Configure `VIMEO_CLIENT_ID` and `VIMEO_CLIENT_SECRET` as runtime secrets only after reviewing the Vimeo Developer Addendum and confirming file access on an authorized pilot account. Without the operator connection, the import screen explains how to upload a film directly. The server requests `public private video_files email` to identify the connected account and import its videos. It stores the filmmaker’s access token in the existing encrypted vault. Download URLs stay in server memory. Disconnecting removes the local token and stops pending transfers. [Vimeo API authentication](https://developer.vimeo.com/api/authentication) · [Vimeo Developer Addendum](https://vimeo.com/legal/service-terms/api)
+Stream has a multi-user Vimeo app registered with `https://streamyourfilm.com/setup/vimeo/callback`. Vimeo requires [partner access](https://vimeo.com/partners#partnership-registration) to read another member’s video files. Leave import disabled until Vimeo grants that access and you verify it with an authorized filmmaker outside the app owner’s account.
 
-Verify an owned original, a rendition-only title, and an account without download access during pilot activation. Compare an imported film with the original and exercise cancellation while playback on another film continues. Vimeo file availability depends on account permissions, plan and retained originals. [Vimeo file access](https://help.vimeo.com/hc/en-us/articles/12427806914577-About-video-file-download-links-from-the-API)
+For another deployment, register a multi-user app with the workspace origin and the same callback path. Use a separate test callback for rehearsals. Review the [Developer Addendum](https://vimeo.com/legal/service-terms/api), run the checks below and then install `VIMEO_CLIENT_ID` and `VIMEO_CLIENT_SECRET` as production runtime secrets.
+
+The hosted service keeps **Import from Vimeo** disabled and shows **Coming soon** on the dashboard, homepage and FAQ even if both credentials are present. After approval and verification, set `STREAM_VIMEO_ENABLED=1` on the full Worker and restart the media container with the same configuration. Local test mode uses the same switch. Set it to `1` alongside the two OAuth credentials to rehearse imports. The direct import page explains how to upload an original while import is unavailable. The server requests `public private video_files email` to identify the connected account and import its videos. It stores the filmmaker’s access token in the existing encrypted vault. Download URLs stay in server memory. Disconnecting removes the local token and stops pending transfers. [Vimeo API authentication](https://developer.vimeo.com/api/authentication)
+
+Verify an owned original, a rendition-only title, and an account without download access before enabling import. Compare an imported film with the original and exercise cancellation while playback on another film continues. Vimeo file availability depends on account permissions, plan and retained originals. [Vimeo file access](https://help.vimeo.com/hc/en-us/articles/12427806914577-About-video-file-download-links-from-the-API)
 
 ## Filmmaker storage billing
 
@@ -71,7 +85,11 @@ To enable **Connect with Cloudflare** in Settings → Storage, [register a Cloud
 
 1. Choose a server-side client with `client_secret_basic`, response type `code` and grant types `authorization_code` and `refresh_token`. Register the exact callback `https://streamyourfilm.com/setup/r2/billing/callback`. For a local rehearsal use the actual workspace origin with the same path.
 2. Request `workers-r2.metadata_read` and `account-analytics.read`. Stream requests `offline_access` for renewal and sends an S256 challenge. The client needs no object access, edit permissions or token management. Keep both runtime settings on the Worker so the dashboard and media origin share the configuration.
-3. Test with a member of the operator account while the client is private. Verify the domain and make the client public before onboarding filmmakers from other accounts. Test cancellation, a different account, successful usage reporting, refresh and disconnect.
+3. Save the client ID and secret as `CLOUDFLARE_OAUTH_CLIENT_ID` and `CLOUDFLARE_OAUTH_CLIENT_SECRET`. Test with a member of the operator account while the client is private.
+4. Verify the domain with the DNS TXT record from Cloudflare. To let other accounts authorize Stream, make the client public. This is permanent. Each filmmaker still approves access individually.
+5. Check the consent screen, cancellation, the first usage report on a separate account, refresh and disconnect. Verify billing separately.
+
+Stream already has a public, verified client and both Worker secrets. Reuse that registration for production. A working consent screen alone doesn’t verify a filmmaker’s first report or token renewal.
 
 #### Usage and billing estimates
 

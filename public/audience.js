@@ -1,7 +1,7 @@
 // MediaElement.played excludes gaps from seeks. Combine ranges across source
 // changes so resuming a cut or switching caption tracks preserves coverage.
 export function observeAudience(video, send, currentId, checkpoint) {
-  let id, sequence, elapsed, since, firstAttempt, firstFrame, stalls, failed, lastFlush, ranges;
+  let id, sequence, elapsed, since, firstAttempt, firstFrame, stalls, failed, lastFlush, ranges, interval;
   function sync() {
     const next = currentId();
     if (next !== id) {
@@ -15,6 +15,7 @@ export function observeAudience(video, send, currentId, checkpoint) {
       failed = saved?.failed || false;
       firstAttempt = since = undefined;
       lastFlush = 0;
+      interval = 5000;
     }
     return Boolean(id);
   }
@@ -23,7 +24,7 @@ export function observeAudience(video, send, currentId, checkpoint) {
     since = undefined;
   }
   function flush(ended = false) {
-    if (!sync() || (!failed && firstFrame === undefined)) return;
+    if ((!ended && video.ended) || !sync() || (!failed && firstFrame === undefined)) return;
     const duration = Math.ceil(
       Number.isFinite(video.duration) ? video.duration : Number(video.dataset.duration)
     );
@@ -53,19 +54,23 @@ export function observeAudience(video, send, currentId, checkpoint) {
       failed
     };
     checkpoint?.write(id, { ...report, ranges }, ended);
+    // Send an early sample for short visits, then keep the usual 30-second cadence.
+    if (report.covered || report.seconds) interval = 30000;
     send(report, ended);
     lastFlush = performance.now();
   }
   video.addEventListener('play', () => {
     if (sync()) firstAttempt ??= performance.now();
   });
-  video.addEventListener('playing', () => {
+  function playing() {
     if (sync()) {
       firstFrame ??= Math.round(performance.now() - (firstAttempt ?? performance.now()));
       since ??= performance.now();
       flush();
     }
-  });
+  }
+  video.addEventListener('playing', playing);
+  if (!video.paused && !video.ended && video.readyState >= 3) playing();
   video.addEventListener('waiting', () => {
     if (sync() && since !== undefined) {
       stopClock();
@@ -93,8 +98,9 @@ export function observeAudience(video, send, currentId, checkpoint) {
     }
   });
   video.addEventListener('timeupdate', () => {
-    if (since !== undefined && performance.now() - lastFlush >= 30000) flush();
+    if (since !== undefined && performance.now() - lastFlush >= interval) flush();
   });
+  window.addEventListener('online', () => flush());
   window.addEventListener('pagehide', () => flush());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) flush();

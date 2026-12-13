@@ -2,8 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readBoundedText } from '@dustwave/worker-core/response-body';
 import { MAX_FILE_BYTES, r2Request, videoContentType } from './source.js';
 import { objectWriter } from './r2-write.js';
+import { UPLOAD_PART_BYTES } from './r2-requests.js';
 
-export const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
+export { UPLOAD_PART_BYTES };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const retry = 'Cloudflare could not confirm this upload step. Retry the same step.';
 const conflict = 'This upload is no longer available. Reload the film draft.';

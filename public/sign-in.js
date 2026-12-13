@@ -14,16 +14,16 @@ function openPrivateLink() {
   const emailCode = new URLSearchParams(fragment).get('magic-link');
   const code = emailCode || fragment;
   history.replaceState(null, '', location.pathname + location.search);
-  if (!/^[\w-]{43}$/.test(code)) return;
+  if (!/^[\w-]{43}$/.test(code) || (!emailCode && form.dataset.exchange === 'magic-link')) return;
 
   form.elements.code.value = code;
   document.querySelector('[data-request-link]').hidden = true;
-  // Only bare sign-in invitations require a manual confirmation.
-  pendingSignIn = Boolean(emailCode || form.elements.agreement);
+  // Password-protected screenings wait for the guest to enter the password.
+  pendingSignIn = !form.elements.password && Boolean(emailCode || form.elements.agreement);
   form.hidden = pendingSignIn;
   if (signInStatus) signInStatus.hidden = !pendingSignIn;
   if (pendingSignIn) signInWhenVisible();
-  else form.querySelector('button').focus();
+  else (form.elements.password || form.querySelector('button')).focus();
 }
 
 window.addEventListener('hashchange', openPrivateLink);

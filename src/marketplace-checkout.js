@@ -30,7 +30,7 @@ export function checkoutItems(order) {
   return order.tipAmount ? [film, item('tip', order.tipAmount, 'Optional tip to Stream')] : [film];
 }
 
-// The state-limited pilot verifies a New Mexico viewing address before creating
+// New Mexico-only checkout verifies the viewing address before creating
 // a manual-tax Session. For whole countries Stripe enforces the allowed list
 // in its own address element at confirmation, independently of the embed UI.
 export function liveSalesTerritory(value) {
@@ -161,8 +161,8 @@ export async function verifiedTax(key, order, session, fetchImpl, store) {
 }
 
 export async function settleFilmmaker(key, order, store, fetchImpl) {
-  if (!isMarketplace(order) || order.transferId || !order.paidAt || order.refundedAmount || order.revocationReason || order.cardProcessingCents == null || order.taxBasicFeeCents == null) return;
-  const amount = Math.max(0, order.amount - order.cardProcessingCents - order.filmTaxFeeCents);
+  if (!isMarketplace(order) || order.transferId || !order.paidAt || order.refundedAmount || order.revocationReason || order.filmCardFeeCents == null || order.taxBasicFeeCents == null) return;
+  const amount = Math.max(0, order.amount - order.filmCardFeeCents - order.filmTaxFeeCents);
   if (!amount) { store.setViewerTransfer(order.orderId, 'no_proceeds'); return; }
   const group = transferGroup(order);
   // A lost response can outlive Stripe's 24-hour idempotency cache. Reuse the transfer tied to this source charge.

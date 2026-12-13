@@ -1,8 +1,8 @@
 # Rental copy protection
 
-**Private screenings in 0.2.0.** A screening link is separate from a watermarked rental. A link can require a password, an invited mailbox, an expiry and an admission limit. It grants streaming access to the saved cut, with no purchase download or rental order code. Pause or revoke the link to stop further delivery. Already buffered media and screen recordings cannot be recalled. See [access and playback checks](release-evidence/v0.2.0.md).
+**Private screenings in 0.3.0.** Turn on a screening watermark when you create a film or program link. Each invited email gets a different code. A link without a guest list has a single code, even with a password. Codes identify the invitation or link. An existing link keeps its original setting. Screenings grant streaming access to the saved cut and never create a paid order. Pause or revoke a link to stop further delivery. Already buffered media and recordings cannot be recalled. See [access and playback checks](release-evidence/v0.3.0.md).
 
-**Hosted release, November 26, 2026 (UTC).** Filmmakers can enable **Rental screener watermark** on a film or program. The player moves the code inside the picture, and a super-admin can look up the associated rental. This uses the existing media renderer with no recurring DRM fee. Download pacing remains an experiment because it delayed ordinary seeks. [Release and remaining checks](../ROADMAP.md#live-in-the-hosted-pilot)
+**Hosted release, November 26, 2026 (UTC).** Filmmakers can enable **Rental screener watermark** on a film or program. The player moves the code inside the picture, and a super-admin can look up the associated rental. This uses the existing media renderer with no recurring DRM fee. Download pacing remains an experiment because it delayed ordinary seeks. [Release and remaining checks](../ROADMAP.md#available-on-stream)
 
 ## What Stream already protects
 
@@ -39,7 +39,7 @@ On **Platform analytics → Rental watermark lookup**, a super-admin enters the 
 
 ## 3. Test the proposed download slowdown
 
-**Decision.** Leave pacing out of production. The more restrictive allowance delayed real seeks. Doubling the burst reduced the impact, but still delayed a legitimate buffer request. On a feature-length fixture the larger burst also delayed ordinary seeks by several seconds. The pilot required zero interventions in normal viewing.
+**Decision.** Leave pacing out of production. The more restrictive allowance delayed real seeks. Doubling the burst reduced the impact, but still delayed a legitimate buffer request. On a feature-length fixture the larger burst also delayed ordinary seeks by several seconds. The test required zero interventions in normal viewing.
 
 On localhost, the experimental allowance charged each new segment’s duration once per trial. Duplicate requests shared the same eligibility time. Segments could arrive immediately up to a burst allowance and then at a fixed number of media seconds per wall-clock second. Scheduling happened in process memory. All trials used synthetic films and disposable browser profiles.
 

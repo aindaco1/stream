@@ -289,8 +289,8 @@ export function createViewerCheckout({ store, env = process.env, fetchImpl = fet
     const base = landingOrigin(origin, env.STREAM_PUBLIC_ORIGIN);
     if (live && (!base.startsWith('https://') || base !== env.STREAM_PUBLIC_ORIGIN)) throw mismatch();
     const previous = store.viewerOrderForToken(digest);
-    if (live && !previous?.paidAt && salesTerritory === 'closed') throw new ViewerCheckoutError('Viewer payments have not opened yet.', 403);
-    if (live && viewingAddress && !includesNewMexico) throw new ViewerCheckoutError('This viewing location is outside the pilot.', 403);
+    if (live && !previous?.paidAt && salesTerritory === 'closed') throw new ViewerCheckoutError('Viewer payments are paused.', 403);
+    if (live && viewingAddress && !includesNewMexico) throw new ViewerCheckoutError('This offer isn’t available where you’re watching.', 403);
     if (live && previous && !previous.paidAt && previous.salesTerritory !== salesTerritory) {
       store.withdrawViewerOrder(previous.orderId);
       await closeWithdrawnSession(previous);
@@ -306,7 +306,7 @@ export function createViewerCheckout({ store, env = process.env, fetchImpl = fet
     const nmQuote = !previous && manualNmEnabled && viewingAddress
       ? await resolveNewMexicoQuote(viewingAddress,{fetchImpl}) : null;
     if (!previous && salesTerritory === 'US-NM' && !nmQuote) {
-      throw new ViewerCheckoutError('This pilot is available in New Mexico. Enter a New Mexico viewing address whose tax district we can verify.', 422);
+      throw new ViewerCheckoutError('Enter the New Mexico address where you’ll watch so we can verify the local tax rate.', 422);
     }
     const id = await checkingPlatform();
     if (offer.account === id) throw mismatch();

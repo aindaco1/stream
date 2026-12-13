@@ -1,5 +1,6 @@
 import { readBoundedJson } from '@dustwave/worker-core/response-body';
 import { escapeHtml as h } from './film-embed.js';
+import { requestCostCents, requestRates } from './r2-requests.js';
 import { hidden } from './offer-fields.js';
 
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -57,9 +58,8 @@ export function periodEstimate(report, addedBytes = 0, now = Date.now()) {
   const projectedGB =
     report.storageUsed + (remaining * report.bytes) / decGB + (addedFraction * addedBytes) / decGB;
   const multiplier = (end - start) / (through - start);
-  const operations = (used, included, price) =>
-    Math.ceil(Math.max(0, used * multiplier - included) / 1e6) * price;
-  const requests = operations(report.classA, 1e6, 4.5) + operations(report.classB, 1e7, 0.36);
+  const requests = (requestCostCents(report.classA * multiplier, requestRates.writes)
+    + requestCostCents(report.classB * multiplier, requestRates.reads)) / 100;
   // A published price change within this period makes a range more honest than a single rate.
   const rates = [...storageRates(report.started, start), ...storageRates(report.started, end - 1)];
   const subtotal = (rate) => usd.format(Math.max(0, Math.ceil(projectedGB) - 10) * rate + requests);
@@ -329,8 +329,8 @@ export function storageSize(bytes) {
 function accountUsage(report) {
   const meters = [
     { name: 'Storage this period', shortName: 'Storage', used: report.storageUsed, limit: 10, unit: 'GB-month', hint: 'Keeping 10 GB for a full month uses 10 GB-month. Keeping it for half the month uses 5 GB-month.' },
-    { name: 'Class A requests', used: report.classA, limit: 1e6, unit: 'requests', hint: 'Uploading a film or listing the files in a bucket uses Class A requests.' },
-    { name: 'Class B requests', used: report.classB, limit: 1e7, unit: 'requests', hint: 'Watching a film can take several reads. Each read counts as a Class B request.' }
+    { name: 'Class A requests', used: report.classA, limit: requestRates.writes.included, unit: 'requests', hint: 'Uploading a film or listing the files in a bucket uses Class A requests.' },
+    { name: 'Class B requests', used: report.classB, limit: requestRates.reads.included, unit: 'requests', hint: 'Watching a film can take several reads. Each read counts as a Class B request.' }
   ];
   function meter({ name, used, limit, unit, hint }) {
     const label = `<strong data-field-help="${h(hint)}">${name}</strong>`;
@@ -371,7 +371,7 @@ function monthlyCosts(report, manage) {
       <div><dt>Reported so far</dt><dd>${Number.isFinite(report.cost) ? usd.format(report.cost) : 'Unavailable'}</dd></div>
       <div><dt>Storage only (full month)</dt><dd>${h(storageEstimate(report))}</dd></div>
     </dl>
-    <p class="hint">We use your current storage across all buckets and public Standard rates before tax. The projection includes requests at the current rate. You can go over the free request allowance even if you store less than 10 GB.</p>
+    <p class="hint">We use your current storage across all buckets and public Standard rates before tax. The projection includes requests at the current rate. You can go over the free request allowance even if you store less than 10 GB. <a href="/setup/faq#request-pricing">Estimate costs by view count</a></p>
     <div class="payment-details"><p${attention ? ' class="feedback error" role="status"' : ''}>${payment}</p>${manage}</div>
   </section>`;
 }

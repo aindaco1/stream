@@ -1,5 +1,7 @@
 // Paths are relative to src for both the local server and the Worker asset build.
 export const workspaceScripts = {
+  '/setup/filmmaker-home.js': '../public/filmmaker-home.js',
+  '/setup/chart.js': '../public/chart.js',
   '/setup/turnstile-size.js': '@dustwave/admin-shell/turnstile-browser',
   '/setup/header-session.js': '../public/header-session.js',
   '/setup/sign-in.js': '../public/sign-in.js',
@@ -11,6 +13,7 @@ export const workspaceScripts = {
   '/setup/program-editor.js': '../public/program-editor.js',
   '/setup/field-help.js': '../public/field-help.js',
   '/setup/analytics-refresh.js': '../public/analytics-refresh.js',
+  '/setup/mailbox.js': './mailbox.js',
   '/setup/dashboard.js': '../public/setup-dashboard.js',
   '/setup/save-state.js': '../public/save-state.js',
   '/setup/thumbnail.js': '../public/thumbnail.js',
@@ -42,7 +45,11 @@ export const workspaceAssets = {
   '/stripe-script.js': '../public/stripe-script.js',
   '/payment.js': '../public/payment.js',
   '/play-excerpt.js': '../public/play-excerpt.js',
+  '/faq-player.png': '../public/faq-player.png',
+  '/stream-social.png': '../public/stream-social.png',
+  '/faq.css': '../public/faq.css',
   '/filmmaker-home.css': '../public/filmmaker-home.css',
+  '/program.svg': '../public/program.svg',
   '/market-street-still.webp': '../public/market-street-still.webp',
   '/site-frame.css': '../public/site-frame.css',
   '/filmmaker.css': '../public/setup.css',

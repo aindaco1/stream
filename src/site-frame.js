@@ -1,9 +1,11 @@
-export const siteIcons = `<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">`;
+const mark = '/favicon.svg?v=2';
+export const siteIcons = `<link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="${mark}" media="(prefers-reduced-motion: no-preference)" type="image/svg+xml" sizes="any">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" sizes="180x180">`;
 
 export function siteBrand(home) {
-  return `<a class="brand" href="${home}" aria-label="Stream home"><img src="/favicon.svg" width="40" height="40" alt="">Stream</a>`;
+  const layers = ['mark', 'trail1', 'trail2', 'trail3', 'trail4'].map(id => `<use href="${mark}#${id}"/>`).join('');
+  return `<a class="brand" href="${home}" aria-label="Stream home"><svg viewBox="0 0 64 64" width="40" height="40" aria-hidden="true">${layers}</svg>Stream</a>`;
 }
 
 export function faqLink(current = false, href = '/faq') {
@@ -14,7 +16,11 @@ export function siteFooter(home) {
   return `<footer class="site-footer"><div class="site-footer-inner">
     <a href="${home}" aria-label="Stream home"><img src="/dust-wave-square.webp" alt="" width="32" height="32"></a>
     <span>(ɔ) ${new Date().getUTCFullYear()} DUST WAVE</span>
-    <a class="privacy-link" href="/privacy" aria-label="Privacy policy">Privacy<span> policy</span></a>
+    <nav class="legal-links" aria-label="Legal">
+      <a href="/terms">Filmmaker agreement</a>
+      <a href="/privacy" aria-label="Privacy policy">Privacy<span> policy</span></a>
+      <a href="/subprocessors">Subprocessors</a>
+    </nav>
     <label class="appearance" title="Appearance"><select aria-label="Appearance" data-appearance-select>
       <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
     </select></label>

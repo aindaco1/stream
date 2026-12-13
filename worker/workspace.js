@@ -1,8 +1,8 @@
 import { canonical, discoveryFile } from '../src/public-discovery.js';
-import { privacyPage } from '../src/privacy-policy.js';
+import { legalPage } from '../src/legal-pages.js';
 import playerTemplate from '../public/player.html';
 import movieSizes from '../.local/worker-assets/movie-sizes.json' with { type: 'json' };
-import { examplePath, exampleCheckout } from '../src/example-checkout.js';
+import { examplePath } from '../src/example-checkout.js';
 import { editorPosterFrame, editorPosterHeaders, exampleHeaders, examplePlayer } from '../src/player-page.js';
 import { rangeFor } from '../src/http-range.js';
 import { filmmakerSettings, filmmakerDashboard, workspaceCsp, settingsCsp, dashboardCsp } from '../src/filmmaker-pages.js';
@@ -13,8 +13,8 @@ import { verifyTurnstile } from '@dustwave/worker-core/turnstile';
 import { readBoundedText } from '@dustwave/worker-core/response-body';
 import { accessPage, accessPath, handleAccess, headerSession, readSessionCookie, sessionCookie, signInPath, signUpPath } from '../src/workspace-access.js';
 import { headerSessionPath, workspacePage } from '../src/workspace-page.js';
-import { agreementModeForPath, renderFilmmakerAgreement } from '../src/filmmaker-agreement.js';
-import { renderFilmmakerFaq } from '../src/filmmaker-help.js';
+import { agreementForPath } from '../src/filmmaker-agreement.js';
+import { canImportVimeo, renderFilmmakerFaq } from '../src/filmmaker-help.js';
 import { liveSalesTerritory } from '../src/marketplace-checkout.js';
 import { streamSender } from '../src/stream-email.js';
 import { escapeHtml } from '../src/film-embed.js';
@@ -22,7 +22,7 @@ import { renderPlatformDashboard } from '../src/setup-view.js';
 
 const csp =
   "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
-const pilotNotice = 'Sign-ups are open. Film uploads and paid screenings are being prepared.';
+const serviceNotice = 'Only account access is available right now. Uploads, screenings and sales are unavailable.';
 export const hostedViewerOrigin = 'https://watch.streamyourfilm.com';
 const privatePages = new Set(['/setup/admin', '/setup/dashboard', '/setup/settings']);
 
@@ -88,9 +88,8 @@ export function routeWorkspace(request, env, { signupOnly = false } = {}) {
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex', ...exampleHeaders }
   });
-  if (path === examplePath + '/checkout') return exampleCheckout(request, env);
-  const page = read && (privatePages.has(path) || agreementModeForPath(path) ||
-    ['/', '/privacy', '/setup', '/setup/home', headerSessionPath, '/faq', '/setup/faq', '/setup/admin/faq'].includes(path));
+  const page = read && (privatePages.has(path) || agreementForPath(path) ||
+    canonical(path) || ['/setup', '/setup/home', headerSessionPath, '/setup/faq', '/setup/admin/faq'].includes(path));
   const signOut = request.method === 'POST' && (path === '/setup/sign-out' || path === '/setup/admin/sign-out');
   if (signupOnly || page || signOut || accessPath(path)) return env.STREAM_STORE.getByName('pilot-live').workspace(request);
 }
@@ -114,6 +113,7 @@ export async function workspaceResponse(
     });
   }
   const admins = path === '/setup/admin' || path.startsWith('/setup/admin/');
+  const vimeoAvailable = env.STREAM_WORKSPACE_PHASE === 'full' && canImportVimeo(env);
   const audience = admins ? 'admin' : 'filmmaker';
   const base = admins ? '/setup/admin' : '/setup';
   const cookie = (value, age) => sessionCookie(value, age, audience, true);
@@ -134,7 +134,8 @@ export async function workspaceResponse(
         ...extra
       }
     });
-  if (get && path === '/privacy') return response(200, privacyPage());
+  const legal = get && legalPage(path, 'live');
+  if (legal) return response(200, legal);
   const redirect = (path, headers) => response(303, '', { Location: path, ...headers });
   const reject = (status, msg) => response(status, msg, { 'Content-Type': 'text/plain; charset=utf-8' });
   const formData = async () => {
@@ -149,14 +150,14 @@ export async function workspaceResponse(
   if (get && ['/faq', '/setup/faq', '/setup/admin/faq'].includes(path)) {
     return response(
       200,
-      workspacePage('FAQ', path === '/faq' ? null : session?.csrf, renderFilmmakerFaq('live', env.STREAM_WORKSPACE_PHASE === 'full' ? liveSalesTerritory(env.STREAM_SALES_TERRITORIES) : 'closed'), { faq: true, admin: admins, publicPath: path })
+      workspacePage('FAQ', path === '/faq' ? null : session?.csrf, renderFilmmakerFaq('live', env.STREAM_WORKSPACE_PHASE === 'full' ? liveSalesTerritory(env.STREAM_SALES_TERRITORIES) : 'closed', vimeoAvailable), { faq: true, admin: admins, publicPath: path })
     );
   }
-  const edition = agreementModeForPath(path);
+  const edition = agreementForPath(path);
   if (get && edition)
     return response(
       200,
-      workspacePage('Filmmaker agreement', session?.csrf, renderFilmmakerAgreement(edition), { reference: true })
+      workspacePage('Filmmaker agreement', session?.csrf, edition.render(), { reference: true })
     );
   const from = streamSender(env);
   const testWidget = [env.STREAM_TURNSTILE_SITE_KEY, env.STREAM_TURNSTILE_SECRET_KEY].some((value) =>
@@ -165,8 +166,8 @@ export async function workspaceResponse(
   const siteKey = !testWidget && from && env.STREAM_TURNSTILE_SECRET_KEY && env.STREAM_TURNSTILE_SITE_KEY;
   const signup = accessPath(path) === signUpPath;
   const showAccess = (status, message, error) =>
-    response(status, accessPage({ signup, siteKey, message, error, mode: 'live', pilotNotice:env.STREAM_WORKSPACE_PHASE === 'full' ? '' : pilotNotice }));
-  if (get && path === '/') return response(200, filmmakerHome(), {
+    response(status, accessPage({ signup, siteKey, message, error, mode: 'live', serviceNotice: env.STREAM_WORKSPACE_PHASE === 'full' ? '' : serviceNotice }));
+  if (get && path === '/') return response(200, filmmakerHome(vimeoAvailable), {
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; frame-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
   });
   if (get && path === '/setup' && env.STREAM_WORKSPACE_PHASE === 'full') return redirect(session ? '/setup/settings' : '/setup/home');
@@ -209,7 +210,7 @@ export async function workspaceResponse(
     if (!session) return redirect(signInPath);
     const headers = { 'Referrer-Policy': 'strict-origin', 'Content-Security-Policy': workspaceCsp };
     if (admins) {
-      const report = store.platformReport(url.searchParams.get('maker'), Number(url.searchParams.get('page') || 1));
+      const report = store.platformReport(url.searchParams.get('maker'), Number(url.searchParams.get('page') || 1), url.searchParams.get('sort'));
       if (!report) return reject(404, 'Filmmaker unavailable.');
       const markup = renderPlatformDashboard(session.csrf, report, analytics, full ? 'live' : 'signup');
       return response(200, markup, { ...headers, 'Content-Security-Policy': workspaceCsp + "; connect-src 'self'",
@@ -221,7 +222,7 @@ export async function workspaceResponse(
       if (dashboard && analytics) headers['X-Stream-Analytics'] = '1';
       if (request.method === 'HEAD') return response(200, null, headers);
       const markup = dashboard
-        ? filmmakerDashboard({ store, session, searchParams: url.searchParams, viewer: hostedViewerOrigin, metricsOnly: analytics })
+        ? filmmakerDashboard({ store, session, vimeoAvailable, searchParams: url.searchParams, viewer: hostedViewerOrigin, metricsOnly: analytics })
         : filmmakerSettings({ store, session, env, path, searchParams: url.searchParams,
           provider: stripeSetupConfiguration(env, origin, 'live'), salesTerritory: liveSalesTerritory(env.STREAM_SALES_TERRITORIES) });
       return response(200, markup, headers);
@@ -236,7 +237,7 @@ export async function workspaceResponse(
           heading +
           '</h1><p>Signed in as ' +
           escapeHtml(session.email) +
-          '.</p><p>Your workspace is ready. Film uploads and paid screenings will open when the media service is available.</p><p><a href="/faq">Read the filmmaker FAQ</a></p>',
+          '.</p><p>' + serviceNotice + '</p><p><a href="/faq">Read the filmmaker FAQ</a></p>',
         { dashboard }
       )
     );

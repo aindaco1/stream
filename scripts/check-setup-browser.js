@@ -1,5 +1,6 @@
 // Exercise the real setup routes, SQLite store, media inspection and forms with
 // synthetic provider accounts. No Stripe or Cloudflare account is contacted.
+import { agreementPath } from '../src/filmmaker-agreement.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -87,14 +88,22 @@ async function checkSiteFrame(page, signOutPath, guestSignIn = false) {
   assert.ok(await appearance.evaluate(select => {
     const control = select.getBoundingClientRect();
     const footer = select.closest('.site-footer-inner');
-    const items = [...footer.children].map(item => item.getBoundingClientRect());
+    const nav = footer.querySelector('.legal-links');
+    const links = [...nav.querySelectorAll('a')];
+    const bounds = footer.getBoundingClientRect();
     const credit = document.createRange();
     credit.selectNodeContents(footer.querySelector('span'));
-    return Math.abs(control.right - footer.getBoundingClientRect().right) <= 1 &&
+    const label = credit.getBoundingClientRect();
+    const items = links.map(link=>link.getBoundingClientRect());
+    const first = items[0], last = items.at(-1);
+    return links.map(link=>link.pathname).join(' ') === '/terms /privacy /subprocessors' &&
+      Math.abs(control.right - bounds.right) <= 1 && label.right < control.left &&
       credit.getClientRects().length === 1 && items.every((item, i) =>
-        Math.abs(item.top + item.height / 2 - control.top - control.height / 2) <= 1 &&
-        (i === 0 || items[i - 1].right < item.left));
-  }), 'The credit, privacy link and appearance selector fit on one row');
+        item.left >= bounds.left - 1 && item.right <= bounds.right + 1 && item.height >= 44 &&
+        (i === 0 || items[i - 1].right < item.left || items[i - 1].bottom <= item.top)) &&
+      (matchMedia('(max-width: 45rem)').matches ? first.top >= control.bottom :
+        first.left > label.right && last.right < control.left && Math.abs(first.top - control.top) <= 1);
+  }), 'Legal links sit beside the appearance selector or below it on narrow screens');
   if (guestSignIn) assert.equal(await banner.getByRole('link', {name:'Sign in'}).getAttribute('href'), '/admin/sign-in');
   if (signOutPath) {
     assert.equal(await logout.evaluate(button => new URL(button.form.action).pathname), signOutPath);
@@ -120,25 +129,25 @@ async function checkDemoPosition(page, origin) {
   const embedRequest = '**/example/market-street';
   const { promise, resolve } = Promise.withResolvers();
   await page.route(embedRequest, async route => { await promise; await route.continue(); });
-  const heading = page.getByRole('heading', {name: 'Rent your film on your own site.'});
-  const poster = page.locator('iframe[title^="Example Stream player"]');
+  const heading = page.getByRole('heading', {name: 'Rent your film. We take 0%.'});
+  const open = page.getByRole('link', { name:'Try the player' });
+  const dialog = page.getByRole('dialog', {name:'Try the Stream player'});
+  const poster = dialog.locator('iframe[title^="Example Stream player"]');
   let initialHeading, initialPoster;
   try {
     await page.goto(origin, {waitUntil:'domcontentloaded'});
     initialHeading = await heading.boundingBox();
+    assert.equal(await page.locator('.home-demo iframe').getAttribute('src'), null);
+    await open.focus();
+    await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole('button', {name:'Close player'}).evaluate(button=>button === document.activeElement),true);
     initialPoster = await poster.boundingBox();
   } finally {
     resolve();
   }
   const frame = poster.contentFrame();
   await frame.getByRole('button', {name: 'Play in player'}).waitFor();
-  const centerDifference = await page.locator('.home-lead').evaluate(async lead => {
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const poster = lead.querySelector('iframe').getBoundingClientRect();
-    const first = lead.querySelector('h1').getBoundingClientRect();
-    const last = lead.querySelector('.primary-link').getBoundingClientRect();
-    return ((first.top + last.bottom) - (poster.top + poster.bottom)) / 2;
-  });
   await page.unroute(embedRequest);
   const loaded = await heading.boundingBox();
   const loadedPoster = await poster.boundingBox();
@@ -148,8 +157,7 @@ async function checkDemoPosition(page, origin) {
     const bottom = button.getBoundingClientRect().bottom;
     return bottom <= innerHeight && innerHeight - bottom <= 32;
   }), 'The opening controls should fit in the reserved frame');
-  assert.ok(Math.abs(centerDifference) <= 1, 'Introduction and opening poster centers differ by ' + centerDifference + 'px');
-  for (const name of ['See rental and download options', 'Rent · $5.50', 'Back to film', 'Buy · $11.00', 'Back to film']) {
+  for (const name of ['Try renting or buying', 'Rent · $5.50', 'Back to film', 'Buy · $11.00', 'Back to film']) {
     const button = frame.getByRole('button', {name, exact: true});
     await button.scrollIntoViewIfNeeded();
     const before = await heading.boundingBox();
@@ -161,6 +169,11 @@ async function checkDemoPosition(page, origin) {
     assert.ok(Math.abs(after.y - before.y) <= 1 && Math.abs(after.x - before.x) <= 1,
       'Homepage heading moved when clicking ' + name + ': ' + JSON.stringify({before, after}));
   }
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  await page.locator('.home-demo iframe[src]').waitFor({state:'detached'});
+  assert.ok(await open.evaluate(a=>document.activeElement===a), 'Return focus to Try the player');
+  assert.deepEqual(await heading.boundingBox(), initialHeading);
 }
 
 async function checkSignup(page, origin) {
@@ -185,25 +198,58 @@ async function checkSignup(page, origin) {
     return link;
   };
   await page.goto(origin);
-  await page.getByRole('heading', {name:'Rent your film on your own site.'}).waitFor();
+  await page.getByRole('heading', {name:'Rent your film. We take 0%.'}).waitFor();
   const originalSize = page.viewportSize();
   await page.setViewportSize({...originalSize, width: 320});
   await checkSiteFrame(page, null, true);
   await page.setViewportSize(originalSize);
   assert.equal(await page.getByLabel('Email address').count(), 0);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const pause = page.getByRole('button', {name:'Pause animation'});
+  await pause.click();
+  await page.getByRole('button', {name:'Resume animation'}).click();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await pause.waitFor({state:'hidden'});
+  await page.locator('.stream-art canvas').click();
   const frame = page.frameLocator('iframe[title="Example Stream player for A Trip Down Market Street"]');
   const sample = frame.locator('video');
   await frame.getByRole('button', {name: 'Play 10-second preview'}).click();
   await sample.evaluate(video => video.readyState >= 2 || new Promise(resolve => video.addEventListener('loadeddata', resolve, {once:true})));
   assert.equal(await sample.evaluate(video => video.duration), 10);
   await sample.evaluate(video => { video.currentTime = 9.8; });
+  const checkOffersVisible = async () => {
+    const buy = frame.locator('#buy');
+    await buy.waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const button = await buy.boundingBox();
+    const dialog = await page.locator('.home-demo').boundingBox();
+    assert.ok(button.y > dialog.y && button.y + button.height <= dialog.y + dialog.height + 1,
+      'The demo shows the offers after playback and on return from checkout');
+  };
   await frame.getByRole('button', {name: 'Rent · $5.50'}).waitFor();
+  await checkOffersVisible();
   await frame.getByRole('slider', {name:'Optional tip'}).fill('0');
   await frame.getByRole('button', {name:'Buy · $10.00'}).click();
   await frame.getByText('Example purchase · Watch and download').waitFor();
-  await frame.getByText(/The Stripe test fields could not load/).waitFor();
+  await frame.getByText(/No card needed/).waitFor();
   await checkDemoOrderFits(frame);
   await frame.getByRole('button', {name:'Back to film'}).click();
+  await checkOffersVisible();
+  for (const [kind, label] of [['rent', 'Try the rental'], ['buy', 'Try the purchase']]) {
+    await frame.locator('#' + kind).click();
+    await frame.getByRole('button', {name:label,exact:true}).click();
+    await frame.getByRole('button', {name:'Watch the full film'}).waitFor();
+    assert.ok((await sample.getAttribute('src')).endsWith('/example/market-street/film.mp4'));
+    assert.equal(await frame.locator('#example-download').isVisible(), kind === 'buy');
+    if (kind === 'rent') await frame.getByRole('button', {name:'Try the other option'}).click();
+  }
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    frame.locator('#example-download').click()
+  ]);
+  const original = await readFile(new URL('../public/market-street.mp4', import.meta.url));
+  assert.ok(original.equals(await readFile(await download.path())), 'The demo purchase downloads the full film');
+  await page.getByRole('button',{name:'Close player'}).click();
   await page.getByRole('contentinfo').getByRole('link', {name:'Privacy policy'}).click();
   await page.getByRole('heading', {name:'Privacy policy',exact:true}).waitFor();
   await checkSiteFrame(page, null, true);
@@ -217,6 +263,8 @@ async function checkSignup(page, origin) {
   await page.getByRole('link', {name:'filmmaker agreement',exact:true}).click();
   const agreement = await opened;
   await agreement.getByRole('heading', {name:'Your film stays yours'}).waitFor();
+  assert.equal(new URL(agreement.url()).pathname, agreementPath);
+  assert.doesNotMatch(await agreement.content(), /\b(pilot|beta)\b/i);
   await checkSiteFrame(agreement, null, true);
   await agreement.close();
   assert.equal(await page.getByLabel('Email address').inputValue(),email);
@@ -231,7 +279,7 @@ async function checkSignup(page, origin) {
   await page.getByText('Signed in as ' + email).waitFor();
   await checkSiteFrame(page, '/setup/sign-out');
   const checkPublicPages = async (signOut, dashboard) => {
-    for (const path of ['/faq', '/privacy', '/setup/agreement/pilot-v1']) {
+    for (const path of ['/faq', '/terms', '/privacy', '/subprocessors', agreementPath]) {
       await page.goto(origin + path);
       await checkSiteFrame(page, signOut);
       const link = page.getByRole('banner').getByRole('link', {name:'Dashboard', exact:true});
@@ -1112,13 +1160,17 @@ async function checkProgramEditor(page) {
   await page.getByRole('button', {name:'Confirm rights and continue'}).click();
   await page.getByRole('link', {name:'Back to program'}).click();
   await form.getByRole('button', {name:'Add a new opening video'}).click();
-  await page.getByLabel('Video title').fill('Meet the director');
-  await page.getByLabel('Video file').setInputFiles({name:'opening.mp4',mimeType:'video/mp4',buffer:await readFile(fixture)});
-  await page.getByRole('button', {name:'Add video to program'}).click();
-  try { await form.waitFor(); } catch (error) {
-    const status = await page.locator('[data-upload-status], [role=alert]').allTextContents();
-    throw Error(error.message + ' Upload status: ' + status.join(' '));
+  async function uploadOpening(title, name) {
+    await page.getByLabel('Video title').fill(title);
+    await page.getByLabel('Video file').setInputFiles({name, mimeType:'video/mp4', buffer:await readFile(fixture)});
+    await page.getByRole('button', {name:'Add video to program'}).click();
+    // This step includes a multipart upload and media inspection before navigation.
+    try { await form.waitFor({ timeout: 30_000 }); } catch (error) {
+      const status = await page.locator('[data-upload-status], [role=alert]').allTextContents();
+      throw Error(error.message + ' Upload status: ' + status.join(' '));
+    }
   }
+  await uploadOpening('Meet the director', 'opening.mp4');
   assert.equal(await form.locator('select[name=opening] option:checked').textContent(), 'Meet the director');
   assert.deepEqual(await form.locator('[data-slot]').evaluateAll(slots => slots.map(slot => slot.dataset.slot)), ['opening','films','closing']);
   const intro = await form.locator('select[name=opening]').inputValue();
@@ -1252,10 +1304,7 @@ async function checkProgramEditor(page) {
   await form.getByRole('button',{name:'Replace opening video'}).click();
   await page.locator('[name=rightsAccepted]').check();
   await page.getByRole('button',{name:'Confirm rights and continue'}).click();
-  await page.getByLabel('Video title').fill('Replacement introduction');
-  await page.getByLabel('Video file').setInputFiles({name:'replacement.mp4',mimeType:'video/mp4',buffer:await readFile(fixture)});
-  await page.getByRole('button',{name:'Add video to program'}).click();
-  await form.waitFor();
+  await uploadOpening('Replacement introduction', 'replacement.mp4');
   assert.equal(await form.getByLabel('Preview video').locator('option:checked').textContent(), 'Replacement introduction');
   assert.equal(await form.getByLabel('Opening video',{exact:true}).locator('option').filter({hasText:'Meet the director'}).count(),0);
   await form.getByRole('button',{name:'Remove opening'}).click();
@@ -1433,7 +1482,7 @@ try {
         assert.equal(await page.getByRole('combobox', {name:'Appearance'}).inputValue(), 'dark');
         assert.ok(await page.evaluate(() => Math.abs(document.querySelector('.faq-intro').offsetWidth - document.querySelector('main').clientWidth) <= 1));
         const footer = page.getByRole('contentinfo');
-        assert.equal(await footer.getByRole('link').count(), 2);
+        assert.ok(await footer.getByRole('link', {name:'Stream home'}).isVisible());
         assert.ok(await footer.getByText(/DUST WAVE/).isVisible());
         await footer.locator('img').evaluate(image => image.decode());
         assert.ok(await page.getByRole('link', { name: 'Cloudflare R2 pricing' }).isVisible());
@@ -1774,10 +1823,13 @@ try {
         await page.getByLabel('Rental duration (hours)').fill('12');
         const filmId = privatePath.split('/').pop();
         const savedDashboard = origin + '/setup/dashboard?film=' + filmId + '&tab=price#' + filmId;
+        // The form redirects back to the current URL. Wait for the new document
+        // before reloading, otherwise the reload can race the save.
         await Promise.all([
-          page.waitForURL(savedDashboard, { waitUntil: 'load' }),
-          page.getByRole('button', { name: 'Save prices' }).click()
+          page.waitForEvent('framenavigated', frame => frame === page.mainFrame() && frame.url() === savedDashboard),
+          editor.getByRole('button', { name: 'Save prices' }).click()
         ]);
+        await page.waitForLoadState('load');
         await page.reload();
         assert.equal(await editor.getByLabel('Free preview (seconds)').inputValue(), '0');
         assert.equal(await editor.getByLabel('Rental duration (hours)').inputValue(), '12');

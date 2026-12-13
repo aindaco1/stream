@@ -1,6 +1,6 @@
 # Live viewer payments
 
-**0.2.0 release note.** A private screening consumes a screening allowance and creates no Stripe order, coupon use, payout or revenue. A fully discounted public checkout still creates a completed order. Program starts, member plays, file deliveries and ZIP deliveries are independent of the sales ledger. Use the operator reconciliation report for settlement and the [release checklist](release-evidence/v0.2.0.md) for cutover.
+**0.3.0 release note.** A private screening consumes a screening allowance and creates no Stripe order, coupon use, payout or revenue. A fully discounted public checkout still creates a completed order. Program starts, member plays, file deliveries and ZIP deliveries are independent of the sales ledger. Use the operator reconciliation report for settlement and the [release checklist](release-evidence/v0.3.0.md) for cutover.
 
 Use a separate live ledger, credential vault and playback signing secret. The application rejects a sandbox ledger in live mode and does not carry over sandbox sellers, orders or viewer access. Set the viewer origin to `https://watch.streamyourfilm.com`. The operator’s Stripe secret stays on the server.
 
@@ -9,7 +9,7 @@ Use a separate live ledger, credential vault and playback signing secret. The ap
 1. Connect the live platform and give Stream its matching live secret and publishable keys. Set `STRIPE_CONNECT_LIVE=1` and `STREAM_STRIPE_TAX_MODE=marketplace`. Filmmakers complete live Connect onboarding separately.
 2. Configure enabled, signed Stripe event destinations for both account scopes. Platform events go to `https://watch.streamyourfilm.com/checkout/platform-webhook`. Connected-account events go to `https://watch.streamyourfilm.com/checkout/webhook`. Supply the respective secrets as `STRIPE_PLATFORM_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET`. The supported event names are exported as `viewerWebhookEvents` in `src/viewer-checkout.js`. Use Stripe’s event delivery log to verify each destination.
 3. Confirm Stripe Tax is active and the operator’s live registrations are recorded. With the live service environment loaded, run `node scripts/check-live-stripe.js`. It reads the account, active registrations, webhook configuration and fee-report availability. The final signature check requires an actual signed event. The command only makes GET requests.
-4. Set `STREAM_SALES_TERRITORIES=worldwide` for the approved pilot. Viewers can buy wherever Stripe accepts their payment. The viewing-location step checks New Mexico addresses for a local rate. Other orders use Stripe Tax on the address collected in Checkout. Unresolved New Mexico locations use Stripe’s viewing-address field. Confirm enabled live registrations cover the locations where the operator must collect. Stripe Tax Basic calculates collection. The operator remains responsible for registrations, filing and remittance.
+4. Set `STREAM_SALES_TERRITORIES=worldwide` for worldwide sales once approved. Viewers can buy wherever Stripe accepts their payment. The viewing-location step checks New Mexico addresses for a local rate. Other orders use Stripe Tax on the address collected in Checkout. Unresolved New Mexico locations use Stripe’s viewing-address field. Confirm enabled live registrations cover the locations where the operator must collect. Stripe Tax Basic calculates collection. The operator remains responsible for registrations, filing and remittance.
 5. To pause new purchases or rentals, clear `STREAM_SALES_TERRITORIES` and restart the viewer service. Keep the keys, event destinations and ledger attached. Stream marks outstanding open sessions for expiration and reconciles payments already submitted. Confirm Stripe has expired the outstanding sessions. Existing purchases and unexpired rentals retain access.
 
 The same setting accepts a comma-separated list of approved countries. Stripe constrains its viewing-address form to those countries. `US-NM` restricts new purchases to a New Mexico address whose tax district Stream can verify before opening Checkout.
@@ -17,6 +17,20 @@ The same setting accepts a comma-separated list of approved countries. Stripe co
 ## Settlement
 
 A card payment that Stripe confirms unlocks the film immediately. The filmmaker’s transfer waits for verified card fees and their confirmed share of Stripe Tax Basic. The scheduled Worker wakes the container when a payment needs reconciliation. The private maintenance route polls Stripe for pending itemized fees, imports matching transactions, and retries transfers.
+
+### Platform tip fees
+
+For new marketplace orders, compare fees on the whole payment with fees on the film plus its sales tax. The tip already includes its own tax. At standard U.S. rates we round each calculation independently and leave the 30¢ fixed charge on the film. A $10 film with 80¢ sales tax costs the filmmaker 61¢ for processing and 5¢ for Tax Basic, with or without a $1 tip. Stream pays the extra 3¢ and 1¢ when tipped. The viewer pays the same checkout total as before.
+
+When a confirmed fee differs from the standard calculation, Stripe gives us the combined fee. We allocate its variable portion by the tip’s share of the payment, rounding the tip’s cost up to the next cent. We assume the same 30¢ fixed card fee, capped at the confirmed fee. Tax calculation has no fixed component. This is an allocation when exact custom rates are unavailable.
+
+Keep the full provider fee for reconciliation. An inline Tax Basic fee comes out of the charge fee once, before allocating card fees. The dashboard and transfer both use the filmmaker’s portion. A null `tipCardFeeCents` preserves the earlier terms for orders already opened and for the direct-charge sandbox. Stop old checkout and transfer workers before switching versions. Before rolling back, stop new sales and settle or cancel open orders using the new rule.
+
+### Check the platform report
+
+Compare **Stream income** and **Filmmaker net** with the order ledger. The income chart assigns settled tips to the payment date in UTC, after tip tax and incremental fees. Unconfirmed fees, refunds, revoked orders and unresolved or lost disputes can move a sale out of that number. Use monthly reconciliation for settlement and the New Mexico export for the local filing period. A screening or homepage demo should never add an order.
+
+### Fee confirmation
 
 For an automatic-tax order, fee data can take up to 96 hours after the fee affects the balance. Stream checks the itemized report by the UTC day the fee originated. Missing or ambiguous rows leave the transfer pending. Grant reporting access for the platform to read the report type and results and request report runs. Inspect the report in the Stripe Dashboard if an order remains pending. [Stripe Fees report](https://docs.stripe.com/reports/all-fees)
 

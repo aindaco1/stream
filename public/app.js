@@ -1,8 +1,6 @@
-import { observeAudience } from './audience.js';
 import { attachSubtitles } from './subtitles.js';
 import { attachAirPlay, requestAirPlayLease } from './airplay.js';
 import { attachVideoControls } from './video-controls.js';
-import { trackWatchTime } from './watch-time.js';
 import { attachProgram } from './program-player.js';
 import './select-focus.js';
 
@@ -10,7 +8,17 @@ const video = document.querySelector('video');
 const play = document.querySelector('#play');
 const stagePlay = document.querySelector('#start-video');
 const status = document.querySelector('#status');
-const watchTime = trackWatchTime(video);
+// Measurement is optional. A missing module must not block the player or checkout.
+let watchTime, pendingReport;
+import('./watch-time.js').then(({ trackWatchTime }) => {
+  watchTime = trackWatchTime(video);
+  if (pendingReport) watchTime.start(pendingReport);
+  pendingReport = undefined;
+}).catch(() => {});
+function stopClock() {
+  pendingReport = undefined;
+  watchTime?.stop();
+}
 const videoControls = attachVideoControls(video, status);
 const airPlay = attachAirPlay(video, status);
 const filmId = location.pathname.split('/')[2] || 'clock';
@@ -104,7 +112,7 @@ if (!receipt && document.body.dataset.checkout === 'true') {
 }
 
 function stopPlayback(keepNativeSource = false) {
-  watchTime.stop();
+  stopClock();
   playbackGeneration++;
   pendingAutoplay = undefined;
   airPlay.setRentalActive(false);
@@ -383,10 +391,10 @@ function bookmark(force = false) {
 
 video.addEventListener('timeupdate', () => bookmark());
 for (const event of ['pause','seeked','ended']) video.addEventListener(event, () => bookmark(true));
-document.addEventListener('visibilitychange', () => { if (document.hidden) { watchTime.flush(); bookmark(true); } });
-window.addEventListener('pagehide', () => { watchTime.flush(); bookmark(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { watchTime?.flush(); bookmark(true); } });
+window.addEventListener('pagehide', () => { watchTime?.flush(); bookmark(true); });
 document.addEventListener('stream-access-ended', () => {
-  watchTime.stop();
+  stopClock();
   receipt = undefined;
   paid = false;
   delete document.body.dataset.access;
@@ -412,7 +420,8 @@ video.addEventListener('playing', () => {
     fetch(url, {method:'POST', headers, body:seconds === undefined ? 'preview ' + id : 'paid ' + id + ' ' + seconds,
       keepalive:true, credentials:'omit', referrerPolicy:'no-referrer'}).catch(() => {});
   }
-  if (paid) watchTime.start(report);
+  if (paid && watchTime) watchTime.start(report);
+  else if (paid) pendingReport = report;
   else report();
 });
 video.addEventListener('ended', () => {
@@ -438,8 +447,13 @@ video.addEventListener('ended', () => {
   }
 });
 
-observeAudience(video, report=>{
+function reportAudience(report) {
   const headers={'Content-Type':'text/plain'};
   if (paid) headers.Authorization='Bearer '+playGrant;
   fetch(mediaPrefix()+'/view',{method:'POST',headers,body:JSON.stringify({id:viewId,screening:paid?(programScreening??=viewId):viewId,paid,report}),keepalive:true,credentials:'omit'}).catch(()=>{});
-},()=>document.body.dataset.checkout==='true' && viewId);
+}
+if (document.body.dataset.checkout === 'true') {
+  import('./audience.js').then(({ observeAudience }) => {
+    observeAudience(video, reportAudience, () => viewId);
+  }).catch(() => {});
+}

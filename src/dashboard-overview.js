@@ -29,14 +29,28 @@ export function overviewHeadline(stats, list) {
   </div>`;
 }
 
-function dailyChart(start, days) {
+function dailyChart(start, days, label = 'Daily revenue in UTC') {
   const day = i => date.format((start + i) * 86400000);
   const peak = Math.max(...days);
   const points = days.map((amount, i) => ({
     value: day(i) + ' · ' + money(amount),
     height: amount ? Math.max(1, Math.round(100 * amount / peak)) : 0
   }));
-  return barChart({ label:'Daily revenue in UTC', points, selected:days.indexOf(peak), start:day(0), end:day(days.length - 1) });
+  return barChart({ label, points, selected:days.indexOf(peak), start:day(0), end:day(days.length - 1) });
+}
+
+export function platformHistory({ start, days }) {
+  if (!days.length) return '';
+  function series(key, name) {
+    const amounts = Array(30).fill(0);
+    for (const row of days) amounts[row.day - start] = row[key];
+    return `<div class="revenue-series">
+      <div class="section-head"><h3>${name} <span>Last 30 days · UTC</span></h3>
+        <strong>${money(amounts.reduce((sum, n) => sum + n, 0))}</strong></div>
+      ${dailyChart(start, amounts, 'Daily ' + name.toLowerCase() + ' in UTC')}
+    </div>`;
+  }
+  return `<section class="recent-revenue">${series('income','Stream income')}${series('revenue','Gross sales')}</section>`;
 }
 
 export function revenueHistory(recent, items) {

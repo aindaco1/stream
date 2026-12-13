@@ -15,6 +15,7 @@ export async function vimeoWorkspace({
   owner,
   session,
   env,
+  configured,
   origin,
   req,
   params,
@@ -43,7 +44,7 @@ export async function vimeoWorkspace({
   const navigation = `<nav class="tab-bar subtabs" aria-label="Vimeo import">
     ${connected ? `<a href="${path}"${showConnection ? '' : ' aria-current="page"'}>Library</a>` : ''}
     <a href="${connectionPath}"${showConnection ? ' aria-current="page"' : ''}>Connection</a></nav>`;
-  const configured = Boolean(env.VIMEO_CLIENT_ID && env.VIMEO_CLIENT_SECRET);
+
   const part = params.get('part');
   try {
     if (req.url.split('?')[0] === path + '/callback') {
@@ -100,11 +101,20 @@ export async function vimeoWorkspace({
           '" rel="noreferrer">Authorize access on Vimeo</a></p>'
       );
     }
+    if (!configured && connected && !['disconnect', 'cancel'].includes(data.action)) {
+      if (post || part) return reject(503, 'Vimeo import is coming soon.');
+      return page(`<section class="import-card"><h2>Vimeo import is coming soon</h2>
+        <p>You can still upload your original from the Dashboard or disconnect your Vimeo account here.</p>
+        ${form('disconnect', '<button>Disconnect Vimeo</button>')}</section>`);
+    }
     if (!connected) {
       if (part) return reject(409, 'Vimeo was disconnected.');
+      if (!configured) return page(navigation + `<section class="import-card"><h2>Upload your original</h2>
+        <p>Vimeo import is coming soon. If you need a copy, <a href="https://help.vimeo.com/hc/en-us/articles/29641523095057-How-to-download-a-video-from-my-library">download your film from Vimeo</a> and choose the original file if it’s available.</p>
+        <div class="film-actions"><a class="primary-link" href="/setup/dashboard/new">Add a film</a></div></section>`);
       return page(navigation + `<section class="import-card"><h2>Connect your Vimeo account</h2>
-        ${configured ? '<p>Choose the Vimeo account that owns the videos you want to import.</p>' + form('connect', '<button>Connect Vimeo</button>')
-          : '<p>Vimeo import isn\'t available here yet. <a href="/setup/dashboard/new">Upload your original</a> directly.</p>'}</section>`);
+        <p>Choose the Vimeo account that owns the videos you want to import.</p>
+        ${form('connect', '<button>Connect Vimeo</button>')}</section>`);
     }
     if (data.action === 'cancel' || data.action === 'retry') {
       store.vimeoControl(owner, data.job, data.action);
