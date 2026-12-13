@@ -11,7 +11,9 @@ export function renderPlayer(template, { published, style, fields, program, post
     title, description: escapeHtml(description), style, poster: posterUrl ? ` poster="${escapeHtml(posterUrl)}"` : '',
     downloadControl: example ? '<a id="example-download" href="/example/market-street/film.mp4" download="A Trip Down Market Street.mp4">Download the film (MP4, 18.4 MB)</a>'
       : '<form id="download" method="post"><input type="hidden" name="receipt"><button>Download film</button></form>',
-    exampleOffers: example ? '<button type="button" id="example-offers" class="secondary" disabled>See rental and download options</button>' : '',
+    demoConfirm: example ? '<button type="button" id="demo-confirm"></button><p>No card needed. You won’t be charged.</p>' : '',
+    paymentCredit: example ? '' : 'Stream · All sales are final · Payments by Stripe',
+    exampleOffers: example ? '<button type="button" id="example-offers" class="secondary" disabled>Try renting or buying</button>' : '',
     previewSource: example ? ' src="/market-street-excerpt.mp4"' : '',
     ...renderPosterParts(published, fields, style, program),
     programStyles: program || editor ? '<link rel="stylesheet" href="/program-lineup.css">' : '',
@@ -41,7 +43,6 @@ function paymentHeaders(ancestors) {
 }
 
 export const stripePlayerHeaders = paymentHeaders('*');
-export const exampleHeaders = { ...paymentHeaders("'self'"), 'X-Frame-Options': 'SAMEORIGIN' };
 
 export function examplePlayer(template) {
   const film = {
@@ -61,4 +62,10 @@ export const editorPosterHeaders = {
   'X-Robots-Tag': 'noindex',
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'",
   'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'no-store'
+};
+
+// The public sample plays local media and cannot open a payment session.
+export const exampleHeaders = {
+  ...editorPosterHeaders,
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'"
 };

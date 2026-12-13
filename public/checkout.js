@@ -181,7 +181,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
     if (salesTerritory === 'US-NM') {
       byId('view-elsewhere').hidden = true;
       locationForm.querySelector('fieldset').hidden = true;
-      nmFields.querySelector('p').textContent = 'This pilot is open in New Mexico. Enter the address where you\'ll watch.';
+      nmFields.querySelector('p').textContent = 'This offer is available in New Mexico. Enter the address where you’ll watch.';
     }
     if (retry || salesTerritory === 'US-NM') byId('view-in-nm').click();
     else byId('view-in-nm').focus();

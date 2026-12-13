@@ -1,14 +1,16 @@
 # Film programs
 
-## Managing a saved program in 0.2.0
+## Managing a saved program in 0.3.0
 
 Open **Dashboard → Programs** and select the program directly. In **Details**, edit the lineup, title, credits, poster template, framing and subtitle tracks. Save changes and confirm distribution rights. Use **Price** for paid offers. A screening-only program can leave both prices blank.
 
 **Screening Links** captures the saved lineup, including opening and closing videos. A viewer uses one admission across that lineup. Publishing another edition, unpublishing and archiving preserve existing links and earlier purchases. Restore an archive to return it to the private library. Pause or revoke individual links to stop screening access. Keep the original media available.
 
-**Analytics** separates starts for the whole program from starts for each title. Choose the edition and period before comparing reach, completion, watch time or retention. Full individual file responses and ZIP responses count separately, including repeated downloads. Partial transfers and header checks are excluded. Download history begins with this release. Private reports require ten verified recipients per title on a completed UTC day. [Release checks](release-evidence/v0.2.0.md)
+For private screenings, a guest can return to the same browser and resume the last film until the link expires. The optional watermark follows the guest through the lineup. A shared link uses one code. A personal invitation uses its own code and shows the filmmaker progress for each film. Deleting progress ends that guest’s screening across devices.
 
-**Hosted pilot and acceptance criteria.** A filmmaker can sell a double feature or shorts program through one embed. They choose the lineup, order, cover image, preview, and offers. A viewer can see what’s included, pay once, and watch every included title in that player.
+**Analytics** separates starts for the whole program from starts for each title. Choose the edition and period before comparing reach, completion, watch time or retention. Full individual file responses and ZIP responses count separately, including repeated downloads. Partial transfers and header checks are excluded. Download counts start with 0.2.0. Older counts can’t be reconstructed. For links without invited emails, **Screening Links** counts one start per program screening and shows each film’s completion rate. Email invitations contribute to **Analytics** group reports after ten invited guests watch a title on a completed UTC day. See [screening reports](screening-link-analytics.md). [Release checks](release-evidence/v0.3.0.md)
+
+**What a program includes.** A filmmaker can sell a double feature or shorts program through one embed. They choose the lineup, order, cover image, preview, and offers. A viewer can see what’s included, pay once, and watch every included title in that player.
 
 ## Creating a program
 
@@ -43,4 +45,4 @@ The sandbox rehearsal uses two short films from one filmmaker, a second filmmake
 
 The [filmmaker FAQ](https://streamyourfilm.com/faq#programs) covers creating a program and gives a worked example of its card fees.
 
-**Pilot defaults.** The pilot has one filmmaker per program, one replayable preview excerpt per program, and opening and closing videos included in the purchase ZIP. These choices keep one payee, one clear offer, and the same lineup for watching and downloading.
+**Defaults.** Each program has one filmmaker, one replayable preview excerpt, and opening and closing videos included in the purchase ZIP. These choices keep one payee, one clear offer, and the same lineup for watching and downloading.

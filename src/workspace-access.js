@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
+import { readSessionCookie as readCookie } from '@dustwave/worker-core/session-security';
 import { workspacePage, dashboardPath, signInPath, signOutPath } from './workspace-page.js';
 import { agreementFor } from './filmmaker-agreement.js';
 import { escapeHtml } from './film-embed.js';
-import { mailbox, sendStreamEmail, streamLinkEmail } from './stream-email.js';
+import { mailbox, sendStreamEmail, workspaceEmail } from './stream-email.js';
 
 export { signInPath };
 export const signUpPath = '/admin/sign-up';
@@ -21,8 +22,7 @@ export function sessionCookieName(audience, secure) {
 }
 
 export function readSessionCookie(cookieHeader, audience, secure) {
-  const prefix = sessionCookieName(audience, secure) + '=';
-  return cookieHeader?.split(/;\s*/).find(cookie => cookie.startsWith(prefix))?.slice(prefix.length);
+  return readCookie(cookieHeader, sessionCookieName(audience, secure));
 }
 
 export function headerSession(store, cookieHeader, secure) {
@@ -43,7 +43,7 @@ export function sessionCookie(value, age, audience, secure) {
     '; HttpOnly; SameSite=Lax; Max-Age=' + age + (secure ? '; Secure' : '');
 }
 
-export function accessPage({ signup, siteKey, message, error, mode, pilotNotice = '' }) {
+export function accessPage({ signup, siteKey, message, error, mode, serviceNotice = '' }) {
   const {path: agreementPath, version: agreementVersion} = agreementFor(mode);
   const title = signup ? 'Sign up' : 'Sign in';
   const path = signup ? signUpPath : signInPath;
@@ -52,9 +52,9 @@ export function accessPage({ signup, siteKey, message, error, mode, pilotNotice 
   return workspacePage(title, null, `<section class="sign-in-panel">
     <h1>${signup ? 'Sign up for Stream' : 'Sign in to Stream'}</h1>
     ${feedback}
-    ${signup && !pilotNotice ? `<p>You'll need <a href="/faq#storage">your own Cloudflare storage</a> for your films. You can send a <a href="/faq#screening-links">private screening</a> before you set a price or connect Stripe.</p>` : ''}
+    ${signup && !serviceNotice ? `<p>Connect <a href="/faq#storage">your Cloudflare storage</a> to upload a film and share a <a href="/faq#screening-links">private screening</a>. Connect <a href="/faq#payments">Stripe</a> when you’re ready to rent or sell it.</p>` : ''}
     <div class="field-stack" data-request-link>
-      ${pilotNotice || mode === 'test' ? `<p class="hint">${escapeHtml(pilotNotice || 'This account uses test payments.')}</p>` : ''}
+      ${serviceNotice || mode === 'test' ? `<p class="hint">${escapeHtml(serviceNotice || 'This account uses test payments.')}</p>` : ''}
       ${siteKey ? `<form method="post" action="${path}/request">
         <label>Email address<input type="email" name="email" autocomplete="email" inputmode="email" required maxlength="254"></label>
         ${signup ? `<label><input type="checkbox" name="agreement" value="${agreementVersion}" required><span>I agree to the ${agreement}.</span></label>` : ''}
@@ -92,9 +92,7 @@ export async function handleAccess({path, method, get, origin, env, store, mode,
     if (delivery) {
       const home = env.STREAM_PUBLIC_ORIGIN || origin;
       const link = home + (delivery.signup ? signUpPath : signInPath) + '#magic-link=' + delivery.code;
-      const content = streamLinkEmail(delivery.signup
-        ? { subject: 'Confirm your email for Stream', message: 'Use this link to confirm your email and set up your filmmaker account.', action: 'Create my account', link }
-        : { subject: 'Sign in to Stream', message: 'Use this link to go straight to your dashboard.', action: 'Open my dashboard', link });
+      const content = workspaceEmail(link, delivery.signup);
       queue(sendStreamEmail({ key: env.RESEND_API_KEY, payload: { from, to: [delivery.email], ...content }, fetchImpl: mailFetch,
         idempotencyKey: 'stream-login-' + createHash('sha256').update(delivery.code).digest('hex') })
         .then(response => { if (!response.ok) throw new Error(); }).catch(() => console.error('Stream sign-in email delivery failed.')));

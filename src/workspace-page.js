@@ -4,13 +4,14 @@ import { escapeHtml } from './film-embed.js';
 import { hidden } from './offer-fields.js';
 
 const publicDescriptions = new Map([
-  ['Rent and sell independent films on your own site', 'Send a private cut or rent and sell your film on your own site. See how much people watch. Stream takes no commission and charges no subscription fee.'],
+  ['Rent and sell independent films on your own site', 'Rent and sell your film on your own site. Stream takes 0% of your sales. We only get paid when a viewer leaves an optional platform tip.'],
   ['Sign up', 'Share a cut privately or rent and sell your film on your own site. You set the price and keep the rights.'],
   ['Sign in', 'Sign in to Stream with a private email link.'],
   ['Screening room', 'Preview films and programs and rent or buy directly in the player.'],
   ['FAQ', 'How do I put a film on my site? What does it cost? How do I get paid? Find answers about screenings, programs, storage and sales.'],
   ['Privacy policy', 'How Stream uses information when you watch, rent, buy or release a film, and how to reach us about your data.'],
-  ['Filmmaker agreement', 'Read the Stream pilot terms for filmmakers, including film ownership, permissions, storage and viewer access.']
+  ['Filmmaker agreement', 'The terms for sharing and selling your films on Stream, including rights, storage, payments and viewer privacy.'],
+  ['Subprocessors', 'Which services help Dust Wave run Stream, what information they receive and why.']
 ]);
 
 export const signInPath = '/admin/sign-in';
@@ -29,21 +30,31 @@ function accountActions(csrf, admin) {
 export function workspacePage(title, csrf, content, { dashboard = false, builder = false, filmUpload = false, vimeo = false, programEditor = false, programPreview = false, admin = false, faq = false, reference = false, signIn = false, guestSignIn = true, landing = false, publicPath = landing ? '/' : '', viewer = false, screening = false, home = admin ? '/setup/admin' : '/', turnstile = false } = {}) {
   const current = ' aria-current="page"';
   const url = !viewer && !csrf && canonical(publicPath);
+  const pageTitle = escapeHtml(title) + ' · Stream';
+  const description = escapeHtml(publicDescriptions.get(title) || '');
+  const image = canonical('/') + 'stream-social.png';
+  const imageAlt = 'Stream. Rent your film. We take 0%.';
   const checkSession = !csrf && !viewer;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="strict-origin">
     ${siteIcons}
-    ${publicDescriptions.has(title) ? `<meta name="description" content="${escapeHtml(publicDescriptions.get(title))}">` : ''}
+    ${description ? `<meta name="description" content="${description}">` : ''}
     ${url ? `<link rel="canonical" href="${url}">
     <meta property="og:type" content="website"><meta property="og:site_name" content="Stream">
-    <meta property="og:url" content="${url}"><meta property="og:title" content="${escapeHtml(title)} · Stream">
-    <meta property="og:description" content="${escapeHtml(publicDescriptions.get(title))}">
-    <meta name="twitter:card" content="summary">` : ''}
-    <title>${escapeHtml(title)} · Stream</title><link rel="stylesheet" href="/site-frame.css"><link rel="stylesheet" href="/filmmaker.css">
+    <meta property="og:url" content="${url}"><meta property="og:title" content="${pageTitle}">
+    <meta property="og:description" content="${description}">
+    <meta property="og:image" content="${image}"><meta property="og:image:secure_url" content="${image}">
+    <meta property="og:image:type" content="image/png"><meta property="og:image:alt" content="${imageAlt}">
+    <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${pageTitle}">
+    <meta name="twitter:description" content="${description}">
+    <meta name="twitter:image" content="${image}"><meta name="twitter:image:alt" content="${imageAlt}">` : '<meta name="robots" content="noindex">'}
+    <title>${pageTitle}</title><link rel="stylesheet" href="/site-frame.css"><link rel="stylesheet" href="/filmmaker.css">
     <link rel="stylesheet" href="/filmmaker-dark.css" media="(prefers-color-scheme: dark)" data-appearance-dark>
     ${(builder || programEditor || filmUpload) ? '<script type="module" src="/setup/poster-preview.js"></script>' : ''}
-    ${landing ? '<link rel="stylesheet" href="/filmmaker-home.css">' : ''}
+    ${landing ? '<link rel="stylesheet" href="/filmmaker-home.css"><script type="module" src="/setup/filmmaker-home.js"></script>' : ''}
+    ${faq ? '<link rel="stylesheet" href="/faq.css"><script type="module" src="/setup/chart.js"></script>' : ''}
     ${screening ? '<link rel="stylesheet" href="/screening.css">' : ''}
     ${checkSession ? '<script type="module" src="/setup/header-session.js"></script>' : ''}
     ${programPreview ? '<link rel="stylesheet" href="/program-lineup.css">' : ''}

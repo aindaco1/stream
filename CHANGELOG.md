@@ -1,6 +1,46 @@
 # Stream changelog
 
-## 0.2.0 · Awaiting approval
+## 0.3.0 · Release candidate
+
+[Audit and release checklist](docs/release-evidence/v0.3.0.md) · Changes since [0.2.0](https://github.com/aindaco1/stream/pull/46)
+
+### Dashboard, signup and earnings
+
+- Platform analytics now separates Stream income from filmmaker earnings. Compare daily sales and tips, rank filmmakers, and open a filmmaker’s report to see how each film and program did.
+- **More columns** keeps the Filmmakers table headers readable. Scroll across to see the extra figures while the filmmaker stays in view.
+- Vimeo import shows **Coming soon** by default on the dashboard, homepage and FAQ, including locally. Filmmakers can still upload originals directly.
+- The footer links to the filmmaker agreement, privacy policy and new subprocessor list. The homepage no longer links to the repository.
+- New signups use version 3 of the filmmaker agreement. It covers film rights, private screenings, viewer information, fees on platform tips, account closure and existing orders. Earlier editions and acceptance records stay intact.
+- The privacy policy explains who sees screening progress, how long records last and which services handle data.
+- Estimate monthly R2 read and write costs in the FAQ. Pick an average watch time to compare 1,000 to 200,000 views. Storage settings link straight to the chart.
+- The local sample dashboard now uses the same sales and fee reports as Stream. Film, program and screening totals share the same sample plays.
+- Stream covers the additional card processing and tax calculation fees on platform tips for new marketplace sales. The FAQ, transfers and dashboard show the filmmaker’s share. Earlier orders keep their terms.
+
+### Private screenings and the public site
+
+- Film and program screenings check a browser key on return. A copied cookie alone can’t resume playback. Guests with older sessions may need to open their invitation once after the update.
+- The homepage explains how optional platform tips fund Stream. In the FAQ, compare your estimated earnings at five prices with and without a tip, and see 2027 storage costs by library size.
+- Pick up an unfinished film or program in the same browser until the screening link expires. You can close the tab and come back days later without reopening your email or using another screening.
+- See visits, screenings granted, starts, average watch time and completion for each film or program link without an email list. Adding a password makes no difference to reporting.
+- Invited viewers can clear their history under **Viewing privacy**. They confirm before playback ends on all their devices.
+- Previews and checkout work even when analytics are blocked. Private programs still advance to the next film. Playback reports catch up after a brief outage. **Playback unconfirmed** distinguishes an invited guest getting access from actually watching.
+- Sign-up, sign-in, access recovery and screening emails use Stream’s wordmark and play mark in light and dark mode. Each includes plain text and a single direct link.
+- The homepage adds neon blue, yellow, lime and pink accents and a gently moving program illustration. The pause control and reduced-motion preference cover both animations.
+- Send each guest one email with their personal film or program link and any password. The link works across devices until the screening deadline, which defaults to 30 days. Existing invitations keep their original access flow.
+- Add a watermark when you create a screening link for a film or program. Invite people by email to give each address its own code, or use one code for the whole link. Existing links stay as they are.
+- See each invited viewer’s progress automatically for films and programs. Guests see what’s shared before playback. Deleting progress ends the screening across devices. The FAQ and privacy policy explain what’s recorded and for how long.
+- Type or paste up to 100 guest addresses in **Invited emails**. Separate them with commas, spaces or Enter and remove individual addresses before creating the link.
+- Try renting or buying the sample film on the homepage. You can play the whole film and download a copy without entering payment information. The demo never creates an order.
+- See an example rental breakdown, a private screening link, audience retention and a program of shorts. The animated play button loops while you’re looking at it. You can pause it or use your device’s reduced motion setting.
+
+### Accessibility, discovery and security
+
+- The header height and the gap above page content stay consistent across the workspace and public pages. The FAQ uses diagrams, charts and examples. The header mark and favicon match the homepage animation and respect reduced motion.
+- Narrow screens with enlarged text get stacked metrics, subtitle fields and coupon actions. Long selections stay inside their controls in WebKit.
+- The five public pages share a branded preview image and have distinct titles and descriptions. Private pages stay out of the sitemap and omit social tags.
+- Filmmaker and operator sessions reject ambiguous cookies using the same parser as screenings. The browser suite checks Chrome, Firefox and WebKit, including 200% text and public page anchors.
+
+## 0.2.0 · Hosted release
 
 [PR #46](https://github.com/aindaco1/stream/pull/46) · [Audit and release checklist](docs/release-evidence/v0.2.0.md)
 
@@ -21,4 +61,4 @@
 - Added storage for screening access, aggregate audience data, download counts, import jobs and encrypted provider credentials. Preserve the existing vault and Durable Object. Downloads predating the new counters cannot be reconstructed.
 - Vimeo import and Cloudflare OAuth require separate operator setup. Direct uploads and guided reporting tokens remain available. See [hosting and recovery](docs/origin-cloudflare.md).
 
-Earlier pilot changes are recorded in the [roadmap](ROADMAP.md), [payment operations log](docs/stripe-pilot-operations.md) and Git history.
+Earlier changes are recorded in the [roadmap](ROADMAP.md), [payment operations log](docs/stripe-pilot-operations.md) and Git history.

@@ -14,7 +14,7 @@ import { agreementFor } from './filmmaker-agreement.js';
 import { recoveryStore } from './viewer-recovery.js';
 import { StripeSetupError, stripeSetupStateForMode } from './setup-stripe.js';
 import { filmPrices, isPrice, rentalHours } from './prices.js';
-import { feeReviewAgeSeconds, filmTaxFeeShare, tipFor } from './checkout-tips.js';
+import { feeReviewAgeSeconds, filmTaxFeeShare, tipCardFee, tipFor } from './checkout-tips.js';
 
 
 const token = () => randomBytes(32).toString('base64url');
@@ -152,6 +152,10 @@ export function createSetupStore(db, key, paymentMode, transaction) {
     if (!columns.has('chargeBalanceId')) db.exec('ALTER TABLE viewer_test_orders ADD COLUMN chargeBalanceId TEXT');
     if (!columns.has('cardProcessingCents')) db.exec(`ALTER TABLE viewer_test_orders ADD COLUMN cardProcessingCents INTEGER
       GENERATED ALWAYS AS (stripeFeeCents - CASE WHEN chargeBalanceId=taxFeeReference THEN taxBasicFeeCents ELSE 0 END) VIRTUAL`);
+    // NULL means the original order predates tip coverage or used direct charges.
+    if (!columns.has('tipCardFeeCents')) db.exec('ALTER TABLE viewer_test_orders ADD COLUMN tipCardFeeCents INTEGER');
+    if (!columns.has('filmCardFeeCents')) db.exec(`ALTER TABLE viewer_test_orders ADD COLUMN filmCardFeeCents INTEGER
+      GENERATED ALWAYS AS (cardProcessingCents - COALESCE(tipCardFeeCents,0)) VIRTUAL`);
     if (!columns.has('transferId')) db.exec('ALTER TABLE viewer_test_orders ADD COLUMN transferId TEXT');
     if (!columns.has('transferAttempt')) db.exec('ALTER TABLE viewer_test_orders ADD COLUMN transferAttempt INTEGER NOT NULL DEFAULT 0');
     if (!columns.has('transferRetryAt')) db.exec('ALTER TABLE viewer_test_orders ADD COLUMN transferRetryAt INTEGER NOT NULL DEFAULT 0');
@@ -227,6 +231,7 @@ export function createSetupStore(db, key, paymentMode, transaction) {
       .all(Math.floor(Date.now()/1000)-feeReviewAgeSeconds,platform,platform,limit);
   }
   const providers = providerStore(db,key);
+  const {recordSharedProgress, ...screenings} = screenerStore(db,key,transaction);
   const store = {
     paymentMode,
     ...programStore(db, transaction, (owner,id) => store.film(owner,id)),
@@ -235,8 +240,8 @@ export function createSetupStore(db, key, paymentMode, transaction) {
     ...providers,
     ...reportingStore(db,transaction,providers),
     ...vimeoStore(db,transaction),
-    ...screenerStore(db,key,transaction),
-    ...audienceStore(db,transaction),
+    ...screenings,
+    ...audienceStore(db,transaction,recordSharedProgress),
     ...analyticsReports(db, transaction, () => paymentMode === 'live' ? overdueFeeTransfers(null,1)[0]?.waiting ?? 0 : 0),
     overdueFeeTransfers,
     invite(owner, audience = 'filmmaker') {
@@ -470,8 +475,8 @@ export function createSetupStore(db, key, paymentMode, transaction) {
         const tipAmount = tipFor(amount,tipPercent);
         if (tipAmount === null) throw Object.assign(Error('Choose an available tip amount.'),{code:'viewer_tip_invalid'});
         const orderId = randomUUID();
-        sql("INSERT INTO viewer_test_orders (tokenHash,orderId,filmId,owner,account,scope,revision,platform,title,origin,createdAt,kind,amount,tipPercent,tipAmount,uiMode,cardOnly,rentalHours,taxPolicy,nmQuote,viewingAddressTag,salesTerritory,taxBasicFeeCents,rentalReference,couponId,couponCode,listAmount) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-          .run(tokenHash, orderId, id, owner, account, scope, revision, platform, title, origin, now, kind, amount, tipPercent, tipAmount, amount===0 ? 'embedded_page' : 'elements', amount===0 ? 0 : 1, kind === 'rent' ? hours : 48, taxPolicy, nmQuote && JSON.stringify(nmQuote), viewingAddressTag, salesTerritory, taxPolicy === 'marketplace-v1' && !nmQuote ? null : 0,
+        sql("INSERT INTO viewer_test_orders (tokenHash,orderId,filmId,owner,account,scope,revision,platform,title,origin,createdAt,kind,amount,tipPercent,tipAmount,tipCardFeeCents,uiMode,cardOnly,rentalHours,taxPolicy,nmQuote,viewingAddressTag,salesTerritory,taxBasicFeeCents,rentalReference,couponId,couponCode,listAmount) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+          .run(tokenHash, orderId, id, owner, account, scope, revision, platform, title, origin, now, kind, amount, tipPercent, tipAmount, taxPolicy === 'marketplace-v1' ? 0 : null, amount===0 ? 'embedded_page' : 'elements', amount===0 ? 0 : 1, kind === 'rent' ? hours : 48, taxPolicy, nmQuote && JSON.stringify(nmQuote), viewingAddressTag, salesTerritory, taxPolicy === 'marketplace-v1' && !nmQuote ? null : 0,
             kind === 'rent' ? rentalReference(scope,orderId) : null,coupon?.id || null,coupon?.code || null,coupon ? listAmount : null);
         return store.viewerOrderForToken(tokenHash);
       });
@@ -574,10 +579,10 @@ export function createSetupStore(db, key, paymentMode, transaction) {
         throw Error('Invalid Stripe charge fee.');
       }
       // This update owns only fee evidence. A late response cannot change access or a transfer.
-      return sql(`UPDATE viewer_test_orders SET stripeFeeCents=?,chargeId=COALESCE(chargeId,?),chargeBalanceId=?,ledgerVersion=ledgerVersion+1
+      return sql(`UPDATE viewer_test_orders SET stripeFeeCents=?,tipCardFeeCents=?,chargeId=COALESCE(chargeId,?),chargeBalanceId=?,ledgerVersion=ledgerVersion+1
         WHERE orderId=? AND platform=? AND account=? AND intentId=? AND paidAt IS NOT NULL AND stripeFeeCents IS NULL
           AND (chargeId IS NULL OR chargeId=?) AND (chargeBalanceId IS NULL OR chargeBalanceId=?)`)
-        .run(cents, chargeId, balanceId, order.orderId, order.platform, order.account, order.intentId, chargeId, balanceId).changes === 1;
+        .run(cents, tipCardFee(order, order.chargedTotalCents, cents), chargeId, balanceId, order.orderId, order.platform, order.account, order.intentId, chargeId, balanceId).changes === 1;
     },
     monthlySalesOrders(platform,start,end,refundCharges) {
       // Also fetch earlier sales that were refunded in this reporting month.
@@ -609,11 +614,12 @@ export function createSetupStore(db, key, paymentMode, transaction) {
             if (order.taxFeeReference === reference && order.taxBasicFeeCents === feeCents) continue;
             throw Error('This order already has a fee decision. Review the report before retrying.');
           }
-          const filmFee = filmTaxFeeShare(feeCents, order.chargedTotalCents, order.tipAmount);
+          const filmFee = filmTaxFeeShare(feeCents, order.chargedTotalCents, order.tipAmount, order.tipCardFeeCents != null);
           if (order.stripeFeeCents === null || !order.chargeBalanceId ||
               (order.chargeBalanceId === reference && feeCents > order.stripeFeeCents)) throw Error('The charge fee breakdown is not ready or does not match.');
-          sql(`UPDATE viewer_test_orders SET taxBasicFeeCents=?,filmTaxFeeCents=?,taxFeeReference=?,taxFeeReviewer=?,taxFeeReviewedAt=?,
-            transferRetryAt=0,ledgerVersion=ledgerVersion+1 WHERE orderId=?`).run(feeCents, filmFee, reference, reviewer, reviewer ? Date.now() : null, order.orderId);
+          const card = order.stripeFeeCents - (order.chargeBalanceId === reference ? feeCents : 0);
+          sql(`UPDATE viewer_test_orders SET taxBasicFeeCents=?,filmTaxFeeCents=?,tipCardFeeCents=?,taxFeeReference=?,taxFeeReviewer=?,taxFeeReviewedAt=?,
+            transferRetryAt=0,ledgerVersion=ledgerVersion+1 WHERE orderId=?`).run(feeCents, filmFee, tipCardFee(order, order.chargedTotalCents, card), reference, reviewer, reviewer ? Date.now() : null, order.orderId);
           recorded++;
         }
         return recorded;
@@ -639,8 +645,8 @@ export function createSetupStore(db, key, paymentMode, transaction) {
       return sql(`UPDATE viewer_test_orders SET transferId=:transfer,transferRetryAt=0 WHERE orderId=:id AND taxPolicy='marketplace-v1'
         AND paidAt IS NOT NULL AND chargeId IS NOT NULL AND chargedTotalCents IS NOT NULL AND cardProcessingCents IS NOT NULL AND taxBasicFeeCents IS NOT NULL
         AND (transferId IS NULL OR transferId=:transfer) AND (
-          (:transfer='no_proceeds' AND cardProcessingCents+filmTaxFeeCents>=amount) OR
-          (:transfer!='no_proceeds' AND cardProcessingCents+filmTaxFeeCents<amount AND NOT EXISTS(
+          (:transfer='no_proceeds' AND filmCardFeeCents+filmTaxFeeCents>=amount) OR
+          (:transfer!='no_proceeds' AND filmCardFeeCents+filmTaxFeeCents<amount AND NOT EXISTS(
             SELECT 1 FROM viewer_test_orders WHERE transferId=:transfer AND orderId!=:id))
         )`).run({ transfer: transferId, id: orderId }).changes === 1;
     },
@@ -734,11 +740,12 @@ export function createSetupStore(db, key, paymentMode, transaction) {
       return sql(`UPDATE viewer_test_orders SET status=CASE WHEN ? IS NOT NULL OR
           (kind='rent' AND COALESCE(paidAt,?)+rentalHours*3600<=?) THEN 'expired' ELSE 'paid' END,
           intentId=?, chargeId=?, paidAt=COALESCE(paidAt,?), refundedAmount=?, disputeStatus=?, revocationReason=?,
-          taxCents=?, tipTaxCents=?, chargedTotalCents=?, stripeFeeCents=COALESCE(stripeFeeCents,?),chargeBalanceId=COALESCE(chargeBalanceId,?),
+          taxCents=?, tipTaxCents=?, chargedTotalCents=?, tipCardFeeCents=?, stripeFeeCents=COALESCE(stripeFeeCents,?),chargeBalanceId=COALESCE(chargeBalanceId,?),
           verifiedAt=unixepoch(), ledgerVersion=ledgerVersion+1 WHERE orderId=? AND sessionId=? AND ledgerVersion=?
           AND (intentId IS NULL OR intentId=?) AND (chargeId IS NULL OR chargeId=?) RETURNING *`)
         .get(revocationReason, paidAt, Math.floor(Date.now()/1000), intentId, chargeId, paidAt, refundedAmount,
-          disputeStatus, revocationReason, taxCents, tipTaxCents, chargedTotalCents, stripeFeeCents, chargeBalanceId,
+          disputeStatus, revocationReason, taxCents, tipTaxCents, chargedTotalCents,
+          tipCardFee(order, chargedTotalCents, order.cardProcessingCents ?? stripeFeeCents), stripeFeeCents, chargeBalanceId,
           order.orderId, order.sessionId, order.ledgerVersion, intentId, chargeId);
     },
     noteViewerWebhook(orderId, eventId) {

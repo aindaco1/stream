@@ -1,8 +1,8 @@
 import { detailsUrl, filmTabUrl, screeningIssue } from './film-workspace.js';
 import { vimeoRunner } from './vimeo-import.js';
 import { vimeoWorkspace } from './vimeo-workspace.js';
-import { createScreeningLink } from './screening-links.js';
-import { privacyPage } from './privacy-policy.js';
+import { createScreeningLink, InvitationError } from './screening-links.js';
+import { legalPage } from './legal-pages.js';
 import { filmmakerHome } from './filmmaker-home.js';
 import { headerSessionPath } from './workspace-page.js';
 import { workspaceScripts } from './workspace-assets.js';
@@ -11,8 +11,8 @@ import { staticAsset } from './static-asset.js';
 import { accessPage, accessPath, handleAccess, headerSession, readSessionCookie, sessionCookie, signInPath, signUpPath } from './workspace-access.js';
 import { verifyTurnstile } from '@dustwave/worker-core/turnstile';
 import { streamSender } from './stream-email.js';
-import { agreementModeForPath, renderFilmmakerAgreement } from './filmmaker-agreement.js';
-import { renderFilmmakerFaq } from './filmmaker-help.js';
+import { agreementForPath } from './filmmaker-agreement.js';
+import { canImportVimeo, renderFilmmakerFaq } from './filmmaker-help.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { localPreviewPort } from './config.js';
@@ -129,6 +129,7 @@ export async function createSetup({
   const from = streamSender(env);
   const siteKey = from && env.STREAM_TURNSTILE_SECRET_KEY && env.STREAM_TURNSTILE_SITE_KEY;
   const mode = stripeMode(env);
+  const vimeoAvailable = canImportVimeo(env);
   if (mode === 'live') {
     const origin = value => {
       if (!value) throw new Error('Live Stream requires STREAM_PUBLIC_ORIGIN and STREAM_VIEWER_ORIGIN.');
@@ -199,11 +200,12 @@ export async function createSetup({
     }), { 'Content-Security-Policy': settingsCsp });
     if (method === 'POST' && req.headers.origin !== origin) return reject(403, 'Open the form in your Stream workspace.');
     const referenceHeaders = { 'Content-Security-Policy': csp + "; connect-src 'self'" };
-    if (get && path === '/privacy') return html(200, privacyPage(), referenceHeaders);
-    if (get && path === '/') return html(200, filmmakerHome(), { 'Content-Security-Policy': referenceHeaders['Content-Security-Policy'] + "; frame-src 'self'" });
-    if (get && (path === '/faq' || path === basePath + '/faq')) return html(200, workspacePage('FAQ', path === '/faq' ? null : session?.csrf, renderFilmmakerFaq(mode, checkout.salesTerritory), { faq: true, admin, publicPath: path }), referenceHeaders);
-    const edition = agreementModeForPath(path);
-    if (get && edition) return html(200, workspacePage('Filmmaker agreement', session?.csrf, renderFilmmakerAgreement(edition), { reference: true }), referenceHeaders);
+    const legal = get && legalPage(path, mode);
+    if (legal) return html(200, legal, referenceHeaders);
+    if (get && path === '/') return html(200, filmmakerHome(vimeoAvailable), { 'Content-Security-Policy': referenceHeaders['Content-Security-Policy'] + "; frame-src 'self'" });
+    if (get && (path === '/faq' || path === basePath + '/faq')) return html(200, workspacePage('FAQ', path === '/faq' ? null : session?.csrf, renderFilmmakerFaq(mode, checkout.salesTerritory, vimeoAvailable), { faq: true, admin, publicPath: path }), referenceHeaders);
+    const edition = agreementForPath(path);
+    if (get && edition) return html(200, workspacePage('Filmmaker agreement', session?.csrf, edition.render(), { reference: true }), referenceHeaders);
     const signup = accessPath(path) === signUpPath;
     const showAccess = (status, message = '', error = false) => html(status, accessPage({ message, signup, siteKey, error, mode }), siteKey ? {
       'Content-Security-Policy': csp.replace("script-src 'self'", "script-src 'self' https://challenges.cloudflare.com") +
@@ -218,7 +220,7 @@ export async function createSetup({
     if (admin) {
       if (!session) return get ? redirect(signInPath) : reject(401, 'Sign in as a super admin.');
       if (get && path === basePath) {
-        const report = store.platformReport(searchParams.get('maker'), Number(searchParams.get('page') || 1));
+        const report = store.platformReport(searchParams.get('maker'), Number(searchParams.get('page') || 1), searchParams.get('sort'));
         if (!report) return reject(404, 'Filmmaker unavailable.');
         if (metricsOnly) return metrics(renderPlatformDashboard(session.csrf, report, true, mode));
         return html(200, renderPlatformDashboard(session.csrf, report, false, mode), {'Content-Security-Policy': csp + "; connect-src 'self'"});
@@ -320,7 +322,7 @@ export async function createSetup({
     if (get && path === '/setup') return redirect('/setup/settings');
     if (get && path === '/setup/settings') return display();
     const owner = session.owner;
-    if (path==='/setup/vimeo' || path==='/setup/vimeo/callback') return vimeoWorkspace({store,owner,session,env,origin,req,params:searchParams,readForm,redirect,reject,
+    if (path==='/setup/vimeo' || path==='/setup/vimeo/callback') return vimeoWorkspace({store,owner,session,env,configured:vimeoAvailable,origin,req,params:searchParams,readForm,redirect,reject,
       json:value=>send(200,'application/json; charset=utf-8',JSON.stringify(value),{...commonHeaders,'Cache-Control':'private, no-store'}),
       page:inner=>html(200,workspacePage('Import from Vimeo',session.csrf,'<div class="import-workspace section-stack"><h1>Import from Vimeo</h1>'+inner+'</div>',{dashboard:true,vimeo:true}),{'Content-Security-Policy':csp + "; connect-src 'self'"}),fetchImpl:reportFetch,kick:kickImports});
     const audiencePath = /^\/setup\/audience\/([fp]-[a-f0-9-]{36})$/.exec(path);
@@ -348,7 +350,7 @@ export async function createSetup({
       if (!film || film.programId) return reject(404,'Film unavailable.');
       if (get) return redirect(filmTabUrl(film.id, 'screeners'));
       if (method!=='POST') return reject(405,'Use the screening form.');
-      const form=await readForm(req);
+      const form = await readForm(req, 96 * 1024); // Up to 100 URL-encoded guest addresses.
       if (form.csrf!==session.csrf) return reject(403,'Reload the screening form.');
       if (form.action==='create') {
         if (film.archived) return reject(409,'Restore this title before creating a screening link.');
@@ -357,7 +359,14 @@ export async function createSetup({
           const issue = screeningIssue(store, owner, film);
           if (issue) return reject(422, issue);
         }
-        try { await createScreeningLink(store,owner,film,form); } catch { return reject(422,'Check the screening settings and invited emails.'); }
+        try {
+          await createScreeningLink(store, owner, film, form, {
+            from, key: env.RESEND_API_KEY, viewer: viewerOrigin(env, origin), fetchImpl: mailFetch
+          });
+        } catch (error) {
+          if (error instanceof InvitationError) return reject(503, 'We couldn’t send the invitations. No link was saved. Reload the form and try again.');
+          return reject(422,'Check the screening settings and invited emails.');
+        }
       } else if (!store.manageScreener(owner,film.id,form.link,form.action,form.email||'')) return reject(409,'Screening link unavailable.');
       return redirect(filmTabUrl(film.id, 'screeners'));
     }
@@ -392,11 +401,11 @@ export async function createSetup({
         { 'Content-Security-Policy': csp.replace("media-src 'self'", "media-src 'self' blob:") + "; connect-src 'self'; frame-src 'self'" });
     };
     const dashboard = (status = 200, error, selectionFilm, selectedTab) => {
-      if (metricsOnly) return metrics(filmmakerDashboard({ store, session, metricsOnly: true }));
+      if (metricsOnly) return metrics(filmmakerDashboard({ store, session, searchParams, metricsOnly: true }));
       const viewer = viewerOrigin(env, origin);
       const port = localPreviewPort(env);
       const previewOrigin = port && /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(origin) ? 'http://127.0.0.1:' + port : viewer;
-      return html(status, filmmakerDashboard({ store, session, viewer, previewOrigin, searchParams,
+      return html(status, filmmakerDashboard({ store, session, viewer, previewOrigin, searchParams, vimeoAvailable,
         error, selectionFilm, tab: selectedTab ?? (['/setup/dashboard/settings', '/setup/film/prices'].includes(path) ? 'price' : searchParams.get('tab')), listedFilmIds: publications.listedFilmIds(owner) }), { 'Content-Security-Policy': dashboardCsp(previewOrigin) });
     };
     const paymentIssue = id => dashboard(422, {

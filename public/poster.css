@@ -105,8 +105,6 @@ body[data-poster=broadside] .program-list > li::before { content: counter(screen
 body[data-poster=broadside] .program-actions { grid-column: 2; }
 body.paying .poster-head { display: none; }
 
-/* The homepage iframe grows with the card fields, including Stripe validation messages. */
-body[data-payment-mode=example].paying main:has(#card-form:not([hidden])) { max-height: none; }
-body[data-payment-mode=example] #payment-feedback p { color: var(--pay-text); margin-bottom: .5rem; }
-.test-card-number { display: block; width: fit-content; font-size: 1.125rem; font-variant-numeric: tabular-nums; user-select: all; }
+#demo-confirm { width: 100%; background: var(--pay-ink); color: var(--pay-paper); }
+#demo-confirm + p { margin: .625rem 0 0; color: var(--pay-muted); text-align: center; font-size: .875rem; }
 #example-download { color: var(--ink); text-underline-offset: .18em; }

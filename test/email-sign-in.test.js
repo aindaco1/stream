@@ -7,6 +7,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSetup } from '../src/setup.js';
 import { makeServer } from '../src/server.js';
+import { readSessionCookie, sessionCookieName } from '../src/workspace-access.js';
+
+test('workspace cookies must identify a single session for each role', () => {
+  for (const secure of [true, false]) {
+    for (const role of ['admin', 'filmmaker']) {
+      const name = sessionCookieName(role, secure);
+      const read = header => readSessionCookie(header, role, secure);
+      assert.equal(read('other=unused; ' + name + '=one'), 'one');
+      assert.equal(read(name + '=one; ' + name + '=two'), null);
+      assert.equal(read(name + '=%zz'), null);
+      assert.equal(read('other=unused'), undefined);
+    }
+  }
+});
 
 async function fixture(t, env = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'stream-login-'));
@@ -163,7 +177,38 @@ test('live signup requires the live terms, preserves the previous edition and se
   const faq = await (await fetch(origin + '/faq')).text();
   assert.ok(faq.includes(live.path));
   assert.doesNotMatch(faq, /test cards|sandbox policy|test payments/);
-  assert.match(await (await fetch(origin + live.path)).text(), /charged real money/);
+  const agreement = await (await fetch(origin + live.path)).text();
+  assert.match(agreement, /charged real money/);
+  const current = await (await fetch(origin + '/terms')).text();
+  assert.equal(live.version,'filmmaker-v3');
+  assert.ok(current.includes(live.render()));
+  assert.ok(agreement.includes(live.render()));
+  const providers = await (await fetch(origin + '/subprocessors')).text();
+  assert.match(providers, /Cloudflare.*Resend.*Stripe.*University of New Mexico.*Vimeo/s);
+  for (const page of [home,signup,faq,agreement,current,providers]) {
+    assert.doesNotMatch(page, /github\.com|Stream is open source|Privacy choices/i);
+    const footer = page.split('<footer')[1];
+    for (const href of ['/terms','/privacy','/subprocessors']) assert.ok(footer.includes('href="' + href + '"'));
+  }
+  for (const version of ['filmmaker-v2','filmmaker-test-v2']) {
+    const previous = await (await fetch(origin + '/setup/agreement/' + version)).text();
+    assert.match(previous, /Version 2 · December 13, 2026/);
+    assert.doesNotMatch(previous, /Version 3/);
+    assert.equal((await post('/setup/sign-up/request',{email:'maker@example.test',agreement:version,'cf-turnstile-response':'verified'})).status,400);
+  }
+  assert.match(agreement, /we cover the extra card and tax calculation fees/);
+  assert.match(agreement, /invited viewer’s screening progress/);
+  for (const page of [home, signup, faq, agreement, await (await fetch(origin + '/privacy')).text()]) {
+    assert.doesNotMatch(page, /\b(pilot|beta|waitlist)\b|invite.only/i);
+  }
+  for (const [version, label] of [['pilot-live-v1','Live pilot edition 1'], ['pilot-v1','Pilot edition 1']]) {
+    const old = await fetch(origin + '/setup/agreement/' + version);
+    assert.equal(old.status, 200);
+    assert.ok((await old.text()).includes(label + ' · November 21, 2026'));
+    const stale = {email:'maker@example.test', agreement:version, 'cf-turnstile-response':'verified'};
+    assert.equal((await post('/setup/sign-up/request',stale)).status,400);
+  }
+  assert.equal(messages.length, 0);
   assert.match(await (await fetch(origin + agreementPath)).text(), /Stripe test payments/);
   const fields = {email:'maker@example.test', agreement:agreementVersion, 'cf-turnstile-response':'verified'};
   assert.equal((await post('/setup/sign-up/request',fields)).status,400);
@@ -172,6 +217,7 @@ test('live signup requires the live terms, preserves the previous edition and se
   assert.equal(link.origin,'https://stream.example');
   const code = new URLSearchParams(link.hash.slice(1)).get('magic-link');
   assert.equal((await post('/setup/sign-up',{agreement:agreementVersion,code})).status,401);
+  assert.equal((await post('/setup/sign-up',{agreement:'pilot-live-v1',code})).status,401);
   assert.equal((await post('/setup/sign-up',{agreement:live.version,code})).status,303);
   const db = new DatabaseSync(join(directory,'setup.sqlite'),{readOnly:true});
   try { assert.equal(db.prepare('SELECT version FROM filmmaker_agreements').get().version,live.version); }

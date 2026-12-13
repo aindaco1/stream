@@ -27,5 +27,5 @@ export function offerTerms(available, program, hours, testMode, salesClosed) {
   const terms = [];
   if (available.includes('rent')) terms.push('Rent for ' + rentalLength(hours) + ' from payment.');
   if (available.includes('buy')) terms.push(program ? 'Buy to watch and download every title in one ZIP.' : 'Buy to watch and download.');
-  return available.length ? (testMode ? 'Test checkout. ' : '') + terms.join(' ') + ' We add any tax on the film at checkout.' : salesClosed ? 'Viewer payments have not opened yet.' : '';
+  return available.length ? (testMode ? 'Test checkout. ' : '') + terms.join(' ') + ' We add any tax on the film at checkout.' : salesClosed ? 'Viewer payments are paused.' : '';
 }

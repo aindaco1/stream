@@ -1,6 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { trackWatchTime } from '../public/watch-time.js';
+import { observeAudience } from '../public/audience.js';
+
+test('a late observer reports short visits and recovers cumulative playback after a network gap', t => {
+  globalThis.window = new EventTarget();
+  globalThis.document = new EventTarget();
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  let seconds = 0;
+  t.mock.method(performance, 'now', () => seconds * 1000);
+  const video = Object.assign(new EventTarget(), {
+    duration: 120, paused: false, readyState: 4,
+    played: { length: 1, start: () => 0, end: () => seconds }
+  });
+  const reports = [];
+  observeAudience(video, ({seq, covered, bins}, ended) => reports.push([seq, covered, bins, ended]), () => 'view');
+  for (seconds of [4, 5, 14]) video.dispatchEvent(new Event('timeupdate'));
+  assert.deepEqual(reports.map(report => report[1]), [0, 5]);
+  seconds = 18;
+  window.dispatchEvent(new Event('online'));
+  assert.deepEqual(reports.at(-1), [3, 18, [0, 1], false]);
+  seconds = 21;
+  video.ended = true;
+  video.dispatchEvent(new Event('ended'));
+  window.dispatchEvent(new Event('pagehide'));
+  assert.deepEqual(reports.at(-1), [4, 21, [0, 1], true]);
+});
 
 function player() {
   const video = Object.assign(new EventTarget(), { currentTime:0, playbackRate:1, seeking:false, paused:false });

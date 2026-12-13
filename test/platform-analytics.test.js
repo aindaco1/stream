@@ -5,8 +5,59 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { platformSample } from './fixtures/platform-sample.js';
+import { createSetupStore } from '../src/setup-store-core.js';
+import { renderPlatformDashboard } from '../src/setup-view.js';
 import { makeServer } from '../src/server.js';
 import { createSetup } from '../src/setup.js';
+
+test('rank the full directory by confirmed tips or filmmaker earnings and scope charts to one library', t => {
+  const db = new DatabaseSync(':memory:');
+  const store = createSetupStore(db, Buffer.alloc(32), 'test', fn => fn());
+  t.after(() => db.close());
+  assert.equal(store.platformReport(null).total.income, 0);
+  for (let n=0; n<26; n++) store.invite('A' + String(n).padStart(2,'0'));
+  platformSample(db, store);
+  const top = store.platformReport(null);
+  assert.equal(top.rows.length, 25);
+  assert.equal(top.rows[0].label, 'mesa@example.test');
+  assert.equal(top.rows[0].programs, 1);
+  const next = store.platformReport(null, 2);
+  assert.equal(next.rows.length, 6);
+  assert.deepEqual(next.total, top.total);
+  assert.equal(store.platformReport(null, 1, 'name').rows[0].name, 'A00');
+  assert.equal(store.platformReport(null, 1, 'bad sort').sort, 'income');
+  const earnings = store.platformReport(null, 1, 'netRevenue');
+  assert.equal(earnings.rows[0].name, 'saltbox');
+  const maker = store.platformReport('mesa');
+  assert.equal(maker.total.income, top.rows[0].income);
+  assert.equal(maker.total.netRevenue, top.rows[0].netRevenue);
+  assert.equal(maker.rows.length, 3);
+  assert.ok(maker.rows.some(row => row.id.startsWith('p-') && row.income > 0));
+  assert.equal(maker.days.length, 30);
+  assert.equal(maker.days[0].day, maker.start);
+  const series = report => report.days.reduce((n, day) => n + day.income, 0);
+  assert.ok(series(maker) > 0 && series(maker) < series(top));
+  assert.equal(series(maker), db.prepare(`SELECT SUM(tipAmount - tipTaxCents - tipCardFeeCents - taxBasicFeeCents + filmTaxFeeCents)
+    AS tips FROM viewer_test_orders WHERE owner='mesa' AND paidAt>=?`).get(maker.start * 86400).tips);
+  const markup = renderPlatformDashboard('test', earnings);
+  assert.match(markup, /page=2&amp;sort=netRevenue#directory/);
+  assert.match(markup, /maker=saltbox&amp;sort=netRevenue/);
+  const fragment = renderPlatformDashboard('test', maker, true, 'live');
+  assert.doesNotMatch(fragment, /saltbox|<form|<iframe|name="csrf"/);
+  assert.equal(fragment.match(/class="bar-value"/g).length, 60);
+  assert.match(fragment, /data-directory/);
+  const order = db.prepare("SELECT orderId FROM viewer_test_orders WHERE owner='mesa' AND tipAmount>0 ORDER BY paidAt DESC LIMIT 1").get();
+  const change = db.prepare("UPDATE viewer_test_orders SET disputeStatus=?, refundedAmount=? WHERE orderId=?");
+  change.run('needs_response',0,order.orderId);
+  const disputed = store.platformReport('mesa');
+  assert.equal(disputed.total.excludedTips,1);
+  assert.ok(series(disputed) < series(maker));
+  change.run('won',0,order.orderId);
+  assert.equal(store.platformReport('mesa').total.income, maker.total.income);
+  change.run(null,1,order.orderId);
+  assert.equal(store.platformReport('mesa').total.income, disputed.total.income);
+});
 
 test('operator-only analytics has its own invitations, session, directory and sign-out', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'stream-admin-'));
@@ -58,6 +109,13 @@ test('operator-only analytics has its own invitations, session, directory and si
   assert.equal((await post('/setup/admin', {}, cookie)).status, 404);
   assert.equal((await post('/setup/admin/sign-out', { csrf: 'wrong' }, cookie)).status, 403);
   const { csrf } = store.session(cookie.split('=')[1], 'admin');
+  const refresh = csrf => fetch(origin + '/setup/admin?sort=netRevenue', {
+    headers:{Cookie:cookie, 'X-Stream-Analytics':csrf}
+  });
+  assert.equal((await refresh('wrong')).status,401);
+  const update = await refresh(csrf);
+  assert.equal(update.headers.get('X-Stream-Analytics'),'1');
+  assert.doesNotMatch(await update.text(), /<form|<iframe|name="csrf"/);
   const lookup = '/setup/admin/watermark';
   const code = rentalReference('film','order');
   assert.match(page,/Rental watermark lookup/);
@@ -108,13 +166,21 @@ test('live super-admin fee review and monthly sales use authenticated reports an
     assert.equal(url.pathname,'/v1/refunds');
     return Response.json({object:'list',data:[],has_more:false});
   };
-  const setup = await createSetup({directory,env:{STRIPE_CONNECT_LIVE:'1',STREAM_PUBLIC_ORIGIN:publicOrigin,STREAM_VIEWER_ORIGIN:'https://watch.example'},
+  const setup = await createSetup({directory,env:{VIMEO_CLIENT_ID:'staged',VIMEO_CLIENT_SECRET:'staged',STRIPE_CONNECT_LIVE:'1',STREAM_PUBLIC_ORIGIN:publicOrigin,STREAM_VIEWER_ORIGIN:'https://watch.example'},
     reportFetch,viewerCheckout:{platformId:async () => {checks++;return 'acct_platform';}}});
   const app=await makeServer(null,{setup});
   await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
   t.after(async()=>{await new Promise(resolve=>app.close(resolve));setup.close();await rm(directory,{recursive:true,force:true});});
   const base='http://127.0.0.1:'+app.address().port;
   const admin=setup.store.signIn(setup.store.invite('Reviewer','admin'),'admin');
+  const account = setup.store.signIn(setup.store.invite('Filmmaker'));
+  const filmmaker = { Cookie:'stream_setup='+account };
+  const dashboard = await (await fetch(base+'/setup/dashboard',{headers:filmmaker})).text();
+  assert.match(dashboard,/disabled>Import from Vimeo <small>Coming soon/);
+  assert.doesNotMatch(dashboard, /href="\/setup\/vimeo"/);
+  assert.match(await (await fetch(base+'/setup/vimeo',{headers:filmmaker})).text(), /Vimeo import is coming soon/);
+  assert.equal((await fetch(base+'/setup/vimeo',{method:'POST',headers:{...filmmaker,Origin:base},
+    body:new URLSearchParams({csrf:setup.store.session(account).csrf,action:'connect'})})).status,503);
   const maker=setup.store.signIn(setup.store.invite('Maker'));
   const path='/setup/admin/tax-fees';
   const post=(cookie,csrf,origin=base)=>fetch(base+path,{method:'POST',redirect:'manual',headers:{Origin:origin,Cookie:cookie},

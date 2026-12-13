@@ -1,5 +1,7 @@
+import './chart.js';
 import { mountFieldHelp } from './field-help.js';
 import { watchSave } from './save-state.js';
+import { emailSeparator, invitationLimit, mailbox } from './mailbox.js';
 import { creditProblem, embedLayout, iframeCode, posterFrameStyle, selectedFields } from './film-embed.js';
 
 function openFilmAtFragment() {
@@ -13,49 +15,6 @@ function openFilmAtFragment() {
 
 openFilmAtFragment();
 window.addEventListener('hashchange', openFilmAtFragment);
-
-// Delegate chart events because the dashboard can replace the revenue chart
-// when pending fees settle. Each chart is a single keyboard stop.
-function showBar(plot, index) {
-  index = Math.max(0, Math.min(index, Number(plot.getAttribute('aria-valuemax'))));
-  if (Number(plot.getAttribute('aria-valuenow')) === index) return;
-  const bar = plot.getElementsByClassName('bar-value')[index];
-  plot.querySelector('.selected')?.classList.remove('selected');
-  bar.parentElement.classList.add('selected');
-  plot.setAttribute('aria-valuenow', index);
-  plot.setAttribute('aria-valuetext', bar.dataset.value);
-  const readout = plot.parentElement.querySelector('.chart-dates :is(strong, select)');
-  if (readout.matches('select')) readout.selectedIndex = index;
-  else readout.textContent = bar.dataset.value;
-}
-
-function pointToBar(event) {
-  const plot = event.target.closest('.chart-plot');
-  if (!plot) return;
-  const svg = plot.querySelector('svg');
-  const bounds = svg.getBoundingClientRect();
-  const fraction = (event.clientX - bounds.left) / bounds.width;
-  showBar(plot, Math.floor(fraction * svg.viewBox.baseVal.width / plot.dataset.interval));
-}
-document.addEventListener('pointermove', pointToBar);
-document.addEventListener('pointerdown', pointToBar);
-document.addEventListener('keydown', event => {
-  const plot = event.target.closest('.chart-plot');
-  if (!plot) return;
-  const current = Number(plot.getAttribute('aria-valuenow'));
-  const keys = { ArrowLeft: current - 1, ArrowDown: current - 1, ArrowRight: current + 1,
-    ArrowUp: current + 1, Home: 0, End: Number(plot.getAttribute('aria-valuemax')) };
-  if (!Object.hasOwn(keys, event.key)) return;
-  event.preventDefault();
-  showBar(plot, keys[event.key]);
-});
-
-for (const select of document.querySelectorAll('.chart-dates select')) {
-  const plot = select.closest('.bar-chart').querySelector('.chart-plot');
-  const update = () => showBar(plot, select.selectedIndex);
-  select.addEventListener('change', update);
-  window.addEventListener('pageshow', update);
-}
 
 for (const builder of document.querySelectorAll('.film-sharing')) {
   const populated = builder.dataset.populated.split(',');
@@ -208,6 +167,84 @@ for (const editor of document.querySelectorAll('.credit-editor')) {
     editor.dispatchEvent(new Event('creditschange', {bubbles:true}));
   });
   updateRows();
+}
+
+for (const form of document.querySelectorAll('.screen-create form')) {
+  // Keep the original textarea as a working list field without JS.
+  if (!window.FormDataEvent) continue;
+  const { emails, scope } = form.elements;
+  const guests = new Set();
+  const field = document.createElement('div');
+  field.className = 'invite-list';
+  const status = document.createElement('small');
+  status.setAttribute('role', 'status');
+  emails.before(field, status);
+  field.append(emails);
+
+  function problem(email) {
+    if (!email) return 'Check the email address left in the field.';
+    if (guests.size >= invitationLimit && !guests.has(email)) return 'Invite up to ' + invitationLimit + ' people.';
+    return '';
+  }
+  function validate(show = true) {
+    let error = emails.value ? problem(mailbox(emails.value)?.toLowerCase()) : '';
+    if (!emails.value && scope.value === 'person' && !guests.size) error = 'Add an email address for a per-person limit.';
+    emails.setCustomValidity(error);
+    status.textContent = show ? error : '';
+    form.querySelector('button[value="create"]').textContent = guests.size || emails.value.trim() ? 'Send invitations' : 'Create screening link';
+  }
+  function add(email) {
+    if (guests.has(email)) return;
+    guests.add(email);
+    const chip = document.createElement('span');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', 'Remove ' + email);
+    remove.onclick = () => {
+      guests.delete(email);
+      chip.remove();
+      validate();
+      emails.focus();
+    };
+    chip.append(email, remove);
+    emails.before(chip);
+  }
+  function complete() {
+    const pending = [];
+    for (const value of emails.value.split(emailSeparator).filter(Boolean)) {
+      const email = mailbox(value)?.toLowerCase();
+      if (problem(email)) pending.push(value);
+      else add(email);
+    }
+    emails.value = pending.join(' ');
+    validate();
+  }
+  emails.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if ([',', ' ', 'Enter'].includes(event.key)) {
+      event.preventDefault();
+      complete();
+    } else if (event.key === 'Backspace' && !emails.value) {
+      event.preventDefault();
+      emails.previousElementSibling?.querySelector('button').click();
+    }
+  });
+  emails.addEventListener('input', event => {
+    if (event.isComposing) return;
+    if (event.inputType === 'insertFromPaste' || emailSeparator.test(emails.value)) complete();
+    else validate(Boolean(status.textContent));
+  });
+  emails.addEventListener('blur', complete);
+  scope.addEventListener('change', complete);
+  form.addEventListener('submit', event => {
+    complete();
+    if (!emails.reportValidity()) event.preventDefault();
+  });
+  form.addEventListener('formdata', event => {
+    event.formData.set('emails', [...guests, emails.value].filter(Boolean).join(','));
+  });
+  complete();
 }
 
 for (const button of document.querySelectorAll('[data-copy-screening]')) {

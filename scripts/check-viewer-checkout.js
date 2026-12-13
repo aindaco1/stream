@@ -772,12 +772,18 @@ try {
   await recovered.getByRole('button', { name: 'Download film' }).waitFor();
   assert.equal(new URL(recovered.url()).hash, '');
   const privatePage = await isolated.newPage();
+  const blocked = new Set();
+  await privatePage.route(/\/(audience\.js|watch-time\.js|view)$/, route => {
+    blocked.add(new URL(route.request().url()).pathname.split('/').pop());
+    return route.abort('blockedbyclient');
+  });
   await privatePage.goto(host);
   const privateFrame = await (await privatePage.locator('iframe').first().elementHandle()).contentFrame();
   await preview(privateFrame);
   await privateFrame.getByRole('slider').fill('0');
   await complete(privateFrame, 'buy', { blockAutoplay: true });
   await privateFrame.getByRole('button', { name: 'Download film' }).waitFor();
+  assert.deepEqual(blocked, new Set(['audience.js', 'watch-time.js', 'view']));
 
   checkout.manualNmEnabled = true;
   offers.get('second').previewSeconds = 0;

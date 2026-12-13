@@ -9,7 +9,7 @@ import test from 'node:test';
 import { openSetupStore } from '../src/setup-store.js';
 import { newMexicoReport } from '../src/nm-tax-report.js';
 import { importTaxFeeReport } from '../src/tax-fee-report.js';
-import { filmTaxFeeShare } from '../src/checkout-tips.js';
+import { filmTaxFeeShare, tipCardFee, standardCardFee, standardTaxFee, tipFor } from '../src/checkout-tips.js';
 import { renderPlatformDashboard } from '../src/setup-view.js';
 
 async function setup(t) {
@@ -52,11 +52,13 @@ test('tax policy and verified charges survive restart, receipt replay, fee delay
   assert.equal(settle().stripeFeeCents,null);
   const report = () => ctx.store.platformReport(null);
   assert.equal(report().total.taxCollected,90);
-  assert.equal(report().total.platformTips,90);
+  assert.equal(report().total.platformTips,87);
   assert.equal(report().total.revenue,1000);
-  assert.equal(report().total.netRevenue,936);
-  assert.equal(report().total.processingFees,64);
+  assert.equal(report().total.netRevenue,939);
+  assert.equal(report().total.processingFees,61);
   assert.equal(report().total.estimatedOrders,1);
+  assert.equal(report().total.income,0);
+  assert.equal(report().total.excludedTips,1);
   assert.equal(ctx.store.pendingViewerTransfers(ctx.platform).length,0);
   assert.deepEqual(ctx.store.claimProcessingFeeChecks(ctx.platform).map(o=>o.orderId),[order.orderId]);
   assert.equal(ctx.store.pendingViewerTransfers('acct_Other').length,0);
@@ -71,13 +73,17 @@ test('tax policy and verified charges survive restart, receipt replay, fee delay
   const later = settle({stripeFeeCents:55,chargeBalanceId:'txn_card'});
   assert.equal(ctx.store.setViewerTransfer(order.orderId,'tr_TooEarly'),false);
   assert.equal(ctx.store.pendingTaxFees(ctx.platform).length,1);
+  assert.equal(report().total.income,0, 'waiting for the tax fee');
   ctx.store.recordTaxFees(ctx.platform,[{chargeId:'ch_Sale',feeCents:0,reference:'frr_zero'}]);
+  assert.equal(report().total.income,87);
+  assert.equal(report().days[0].income,87);
+  assert.equal(report().total.excludedTips,0);
   assert.equal(settle({},order),undefined);
   assert.throws(() => settle({stripeFeeCents:56},later));
   assert.equal(settle({}).stripeFeeCents,55);
-  assert.equal(report().total.netRevenue,945);
-  assert.equal(report().total.reportedFees,55);
-  assert.equal(report().total.processingFees,55);
+  assert.equal(report().total.netRevenue,948);
+  assert.equal(report().total.reportedFees,52);
+  assert.equal(report().total.processingFees,52);
   assert.equal(report().total.estimatedOrders,0);
   assert.equal(ctx.store.setViewerTransfer(order.orderId,'no_proceeds'),false);
   assert.equal(ctx.store.setViewerTransfer(order.orderId,'tr_Seller'),true);
@@ -88,9 +94,12 @@ test('tax policy and verified charges survive restart, receipt replay, fee delay
   const reversed = settle({refundedAmount:1180,revocationReason:'refund'});
   assert.equal(reversed.transferId,'tr_Seller');
   assert.equal(report().total.transfersToReview,1);
-  assert.equal(report().total.netRevenue,-55);
+  assert.equal(report().total.netRevenue,-52);
   assert.equal(report().total.paymentAdjustments,1000);
-  assert.equal(report().total.platformTips,90);
+  assert.equal(report().total.income,0);
+  assert.equal(report().days[0].income,0);
+  assert.equal(report().total.excludedTips,1);
+  assert.equal(report().total.platformTips,87);
   assert.equal(report().total.taxCollected,90);
   const admin = renderPlatformDashboard('test', report());
   assert.match(admin,/Transfers to review/);
@@ -111,7 +120,7 @@ test('transfer retries survive restart and separate zero-proceeds, adjusted and 
     }
     return paidOrder;
   }
-  const old = paid('Old','none'), empty = paid('Tiny','marketplace-v1',{stripeFeeCents:1000});
+  const old = paid('Old','none'), empty = paid('Tiny','marketplace-v1',{stripeFeeCents:1100});
   const expired = paid('Expired','marketplace-v1',{paidAt:Math.floor(now/1000)-3*86400,stripeFeeCents:35});
   const counted = paid('Partial','marketplace-v1',{refundedAmount:5,stripeFeeCents:40});
   paid('Disputed','marketplace-v1',{disputeStatus:'needs_response',revocationReason:'dispute'});
@@ -157,6 +166,7 @@ test('an original order schema migrates with both paid orders and unfinished leg
   assert.equal(store.viewerOrderById('old-open').sessionId,'cs_open');
   for (const id of ['market-open','market-paid']) {
     const migrated = store.viewerOrderById(id);
+    assert.equal(migrated.tipCardFeeCents, null);
     assert.deepEqual([migrated.taxPolicy,migrated.taxBasicFeeCents,migrated.filmTaxFeeCents],['marketplace-v1',0,0]);
   }
   assert.deepEqual(store.pendingTaxFees('acct_old'),[]);
@@ -206,7 +216,7 @@ test('the itemized report matches the platform charge and deducts an inline tax 
   assert.deepEqual([a.cardProcessingCents,a.filmTaxFeeCents,b.cardProcessingCents,b.filmTaxFeeCents],[60,10,49,10]);
   const totals = ctx.store.platformReport(null).total;
   assert.deepEqual([totals.reportedFees,totals.processingFees,totals.netRevenue,totals.platformTips,totals.filmTaxFees,totals.tipTaxFees,totals.pendingTaxFees],
-    [109,109,1871,178,20,2,0]);
+    [104,104,1876,173,20,2,0]);
   assert.equal(ctx.store.pendingViewerTransfers(ctx.platform).length,2);
 });
 
@@ -269,4 +279,45 @@ test('only unsettled transfers past four days awaiting fees appear in the overdu
   assert.deepEqual(queue(),[]);
   const sales = ctx.store.monthlySalesOrders(ctx.platform,now-20,now+1,[old.chargeId]);
   assert.deepEqual(sales.map(row=>row.chargeId).sort(),['ch_old','ch_recent']);
+});
+
+
+test('a platform tip leaves the film’s standard card and tax fees unchanged, including cent boundaries', () => {
+  for (const amount of [99, 101, 200, 499, 500, 999, 1000, 2500, 3901]) {
+    for (const tax of [0, 1, Math.round(amount * .08)]) {
+      for (let percent = 0; percent <= 15; percent++) {
+        const tipAmount = tipFor(amount, percent);
+        const sale = amount + tax;
+        const total = sale + tipAmount;
+        const card = standardCardFee(total);
+        const taxFee = standardTaxFee(total);
+        assert.equal(card - tipCardFee({tipAmount,tipCardFeeCents:0},total,card), standardCardFee(sale));
+        assert.equal(filmTaxFeeShare(taxFee,total,tipAmount,true), standardTaxFee(sale));
+      }
+    }
+  }
+});
+
+test('a $10 sale nets $9.34 either way after delayed card fees, tax reports and a restart', async t => {
+  const ctx = await setup(t);
+  for (const percent of [0,10]) {
+    const order = ctx.reserve({tipPercent:percent});
+    const tipped = percent > 0;
+    const chargeId = 'ch_Test' + percent;
+    const paid = ctx.store.reconcileViewerPayment(order, {...ctx.verified,chargeId,intentId:'pi_Test'+percent,
+      taxCents:tipped?90:80,tipTaxCents:tipped?10:0,chargedTotalCents:tipped?1180:1080});
+    assert.equal(ctx.store.recordProcessingFee(paid,chargeId,'txn_card'+percent,tipped?64:61),true);
+    ctx.store.recordTaxFees(ctx.platform,[{chargeId,feeCents:tipped?6:5,reference:'txn_tax'+percent}]);
+  }
+  ctx.restart();
+  const orders = ctx.store.pendingViewerTransfers(ctx.platform);
+  assert.equal(orders.length,2);
+  for (const o of orders) {
+    assert.equal(o.tipCardFeeCents,o.tipAmount ? 3 : 0);
+    assert.equal(o.filmTaxFeeCents,5);
+    assert.equal(o.cardProcessingCents, o.filmCardFeeCents + o.tipCardFeeCents);
+    assert.equal(o.amount - o.filmCardFeeCents - o.filmTaxFeeCents, 934);
+  }
+  const totals = ctx.store.platformReport(null).total;
+  assert.deepEqual([totals.netRevenue,totals.processingFees,totals.filmTaxFees,totals.platformTips],[1868,122,10,86]);
 });

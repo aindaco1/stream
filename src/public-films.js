@@ -191,9 +191,13 @@ export function createPublicFilms({ store, env = process.env, authority, platfor
         const f=store.film(owner,id);
         const pinned=store.screenerVersion(owner,id,revision);
         if (!pinned || !validRights(f?.rights)) throw unavailable();
-        return {spec:{id,owner,revision},bucket:pinned.bucket,objectKey:pinned.objectKey};
+        return {spec:{id,owner,revision},bucket:pinned.bucket,objectKey:pinned.objectKey,duration:pinned.duration};
       }
-      return openMedia(privateSource(entry(),entry),{previewSeconds:0});
+      const cut = entry();
+      const media = await openMedia(privateSource(cut,entry),{previewSeconds:0});
+      // Older invitations pinned the original file without saving its running time.
+      if (cut.duration == null) store.rememberScreeningDuration(owner,id,revision,media.duration);
+      return media;
     },
     programPreview: programs.programPreview,
     openProgramPreview: programs.openProgramPreview,

@@ -1,5 +1,6 @@
-import { escapeHtml as h } from './film-embed.js';
-import { hidden } from './offer-fields.js';
+import { randomUUID } from 'node:crypto';
+import { escapeHtml as h, formatDuration } from './film-embed.js';
+import { hidden, watermarkSetting } from './offer-fields.js';
 
 const sections = new Map([
   ['details', 'Details'], ['price', 'Price'], ['screeners', 'Screening Links'], ['analytics', 'Analytics']
@@ -62,11 +63,57 @@ export function screeningIssue(store, owner, program) {
     return 'Restore or remove archived films before creating a link.';
 }
 
+function progressBar(percent, label) {
+  return `<progress max="100" value="${percent}" aria-label="${h(label)}"></progress>`;
+}
+
+function progressRow(title, percent, label) {
+  return `<li><span>${h(title)}</span>${progressBar(percent, label)}<span>${percent}%</span></li>`;
+}
+
+function watchedFilm({ title, covered, duration }, program) {
+  const percent = duration ? Math.floor(100 * covered / duration) : 0;
+  const label = (title || 'Film') + ' watched';
+  if (program) return progressRow(title, percent, label);
+  return `<div><strong>${percent}% watched</strong><span>${formatDuration(covered) || '0 sec'} of ${formatDuration(duration)}</span></div>${progressBar(percent, label)}`;
+}
+
+export function screeningProgress({ guest, progress, granted }) {
+  if (!guest) return '';
+  let content = granted ? 'Access granted · Playback unconfirmed' : 'No viewing activity';
+  if (progress) {
+    const { starts, last, films, program } = progress;
+    const watched = films.filter(film => film.duration && film.covered >= .9 * film.duration).length;
+    const details = films.map(film => watchedFilm(film, program)).join('');
+    const time = new Date(last).toISOString();
+    content = `${program ? `<strong>${watched} of ${films.length} films watched</strong><ul>${details}</ul>` : details}
+      <span>${starts} screening${starts === 1 ? '' : 's'} · Last watched <time datetime="${time}">${time.slice(0, 10)} UTC</time></span>`;
+  }
+  return `<div class="guest-progress" data-guest-progress="${h(guest)}">${content}</div>`;
+}
+
+export function groupProgress({ group, aggregate: {visits, admissions, starts, seconds, films} }) {
+  const rows = starts ? films.map(({ title, complete }) => {
+    const percent = Math.round(100 * complete / starts);
+    const label = title || 'Watched at least 90%';
+    return progressRow(label, percent, `${label} · ${complete} of ${starts} starts`);
+  }).join('') : '';
+  return `<div class="section-stack" data-group-progress="${h(group)}"><dl class="metric-strip" aria-label="Group activity">
+    <div><dt>Link visits</dt><dd>${visits}</dd></div>
+    <div><dt>Granted</dt><dd>${admissions}</dd></div>
+    <div><dt>Starts</dt><dd>${starts}</dd></div>
+    <div><dt>Avg. watch time</dt><dd>${starts ? formatDuration(seconds / starts) || '0 sec' : '—'}</dd></div>
+  </dl>
+  ${rows ? `<div class="guest-progress">${films.length > 1 ? '<strong>Watched at least 90% of each film</strong>' : ''}
+    <ul>${rows}</ul></div>` : ''}</div>`;
+}
+
 export function screeningManager(store, owner, film, csrf, viewer) {
   const path = '/setup/screeners/' + encodeURIComponent(film.id);
   const form = (inner, cls = '') => `<form class="${cls}" method="post" action="${path}">${hidden('csrf', csrf)}${inner}</form>`;
   const program = film.id.startsWith('p-');
   const links = store.screeningLinks(owner, film.id);
+  const mark = code => code ? `<small>Watermark <code>${h(code)}</code></small>` : '';
   const cards = links.map(link => {
     const expired = link.deadline <= Date.now();
     const state = link.state === 'revoked' ? 'Revoked' : expired ? 'Expired' : link.state === 'active' ? 'Active' : 'Paused';
@@ -76,31 +123,38 @@ export function screeningManager(store, owner, film, csrf, viewer) {
     return `<article class="screen-link" aria-label="${h(link.label)}">
       <header class="section-head"><h4>${h(link.label)}</h4><span class="provider-status">${state}</span></header>
       <dl class="fact-grid">
-        <div><dt>Access</dt><dd>${access}${link.hasPassword ? ' · Password required' : ''}</dd></div>
+        <div><dt>Access</dt><dd>${access}${link.hasPassword ? ' · Password required' : ''}${mark(link.watermarkCode)}</dd></div>
         <div><dt>Screening limit</dt><dd>${limit}</dd></div>
         <div><dt>Expires (UTC)</dt><dd>${date.format(link.deadline)}</dd></div>
         <div><dt>${program ? 'Program version' : 'Film revision'}</dt><dd>${program ? 'Saved lineup · ' + h(link.revision.slice(0, 12)) : link.revision === film.revision ? 'Current cut' : h(link.revision.slice(0, 12))}</dd></div>
       </dl>
-      ${link.state !== 'revoked' && !expired ? `<div class="link-copy">
+      ${!link.restricted && link.aggregate ? groupProgress(link) : ''}
+      ${link.state !== 'revoked' && !expired ? `
+        ${link.restricted && link.guests.every(guest => guest.invited)
+          ? '<p class="hint">' + (link.guests.length ? 'Each guest was emailed a personal link' + (link.hasPassword ? ' and the password' : '') + '.' : 'No guests have access.') + '</p>'
+          : `<div class="link-copy">
         <label>Private screening URL<input readonly value="${h(viewer + '/s/' + link.token + '/')}"></label>
-        <button type="button" data-copy-screening aria-label="Copy link for ${h(link.label)}" hidden>Copy link</button><span role="status"></span></div>
+        <button type="button" data-copy-screening aria-label="Copy link for ${h(link.label)}" hidden>Copy link</button><span role="status"></span></div>`}
         ${form(controls + `<button class="secondary" name="action" value="${link.state === 'active' ? 'pause' : 'resume'}">${link.state === 'active' ? 'Pause' : 'Resume'}<span class="info-caption"> ${h(link.label)}</span></button>
           <button class="secondary" name="action" value="revoke">Revoke link<span class="info-caption"> for ${h(link.label)}</span></button>`, 'inline-actions')}
-        ${link.guests.map(email => form(controls + hidden('email', email) + `<span>${h(email)}</span><button class="secondary" name="action" value="remove">Remove access<span class="info-caption"> for ${h(email)} to ${h(link.label)}</span></button>`, 'inline-actions guest-access')).join('')}` : ''}
+        ${link.guests.map(guest => form(controls + hidden('email', guest.email) + `<span>${h(guest.email)}${mark(guest.watermarkCode)}</span>
+          <button class="secondary" name="action" value="remove">Remove access<span class="info-caption"> for ${h(guest.email)} to ${h(link.label)}</span></button>
+          ${screeningProgress(guest)}`, 'inline-actions guest-access')).join('')}` : ''}
     </article>`;
   }).join('');
   const existing = cards ? `<section class="section-stack"><h3>Shared links</h3>${cards}</section>` : '';
   if (film.archived) return existing || '<p class="hint">No screening links. Restore this title to create one.</p>';
   const issue = program && screeningIssue(store, owner, film);
   const create = `<section class="screen-create"><header class="section-heading"><h3>Create screening link</h3>
-    <p class="hint">Viewers can watch the full ${program ? 'saved lineup' : 'film'} for free. Send the link yourself and share any password separately.</p>
+    <p class="hint">Viewers can watch the full ${program ? 'saved lineup' : 'film'} for free.</p>
     ${issue ? `<p class="hint">${issue} <a href="${h(detailsUrl(film.id))}">Edit details</a></p>` : ''}</header>
-    ${form(`${program ? hidden('version', film.version) : ''}<div class="field-pair"><label>Link name<input name="label" required maxlength="100" placeholder="Festival jury"></label>
+    ${form(`${hidden('requestId', randomUUID())}${program ? hidden('version', film.version) : ''}<div class="field-pair"><label>Link name<input name="label" required maxlength="100" placeholder="Festival jury"></label>
       <label>Password (optional)<input type="password" autocomplete="new-password" name="password" maxlength="200"></label></div>
-      <label>Invited emails<textarea name="emails" rows="2" placeholder="viewer@example.com"></textarea><small>Leave blank for anyone with the link.</small></label>
-      <div class="filter-row"><label>Expires in days<input name="days" type="number" value="7" min="1" max="365" required></label>
+      <label>Invited emails<textarea name="emails" rows="1" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type or paste email addresses"></textarea><small>We’ll email each guest a personal link and any password you set. You’ll see their viewing progress. Leave this blank to share a link yourself.</small></label>
+      <div class="filter-row"><label>Expires in days<input name="days" type="number" value="30" min="1" max="365" required></label>
       <label>Screening limit<input name="limit" type="number" min="1" max="100000" placeholder="Unlimited"></label>
       <label>Apply limit<select name="scope"><option value="group">Across the link</option><option value="person">Per invited recipient</option></select></label></div>
+      ${watermarkSetting('Screening watermark', 'watermark')}
       <button name="action" value="create"${issue ? ' disabled' : ''}>Create screening link</button>`)}
     </section>`;
   return `<div class="screen-workspace">${create}${existing}</div>`;

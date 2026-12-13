@@ -5,10 +5,13 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { agreementFor } from '../src/filmmaker-agreement.js';
+import { workspaceAssets } from '../src/workspace-assets.js';
 import { unpack } from '../src/store-wire.js';
 
 // Run against workerd and a disposable persistent SQL volume. All provider calls stay inside the harness.
 const root = await mkdtemp(join(tmpdir(), 'stream-worker-tests-'));
+const terms = agreementFor('live');
 const messages = [];
 const storageReads = [];
 async function bundleWorker(entry) {
@@ -47,11 +50,6 @@ const options = {
       const body = await req.json();
       return Response.json({ success: body.response === 'valid' });
     }
-    if (req.url === 'https://api.stripe.com/v1/checkout/sessions') {
-      assert.equal(req.headers.get('Authorization'), 'Bearer sk_test_fixture');
-      assert.equal((await req.formData()).get('line_items[0][price_data][unit_amount]'), '550');
-      return Response.json({ livemode: false, id: 'cs_test_demo', client_secret: 'cs_test_demo_secret_example', amount_total: 550 });
-    }
     if (req.url === 'https://api.resend.com/emails') {
       messages.push(await req.json());
       return Response.json({ id: 'test-delivery' });
@@ -64,7 +62,6 @@ const options = {
   durableObjects: { STREAM_STORE: { className: 'StreamStore', useSQLite: true } },
   bindings: {
     STREAM_PUBLIC_ORIGIN: 'https://streamyourfilm.com',
-    STREAM_DEMO_STRIPE_SECRET_KEY: 'sk_test_fixture', STREAM_DEMO_STRIPE_PUBLISHABLE_KEY: 'pk_test_fixture',
     STREAM_VAULT_KEY: randomBytes(32).toString('base64url'),
     STREAM_ADMIN_EMAIL: 'operator@example.test',
     STREAM_RECOVERY_FROM: 'identity@example.test',
@@ -72,10 +69,15 @@ const options = {
     STREAM_TURNSTILE_SECRET_KEY: 'mock-secret',
     STREAM_TURNSTILE_SITE_KEY: 'mock-site'
   },
-  serviceBindings: { ASSETS: req => {
+  serviceBindings: { ASSETS: async req => {
     if (req.url.endsWith('/film.mp4')) return new Response(movieFixture);
     if (req.url.endsWith('/market-street-excerpt.mp4')) return new Response(excerptFixture);
-    return new Response('asset');
+    const path = new URL(req.url).pathname;
+    if (!Object.hasOwn(workspaceAssets, path)) return new Response(null, {status:404});
+    const bytes = await readFile(new URL('../.local/worker-assets' + path, import.meta.url));
+    return new Response(req.method === 'HEAD' ? null : bytes, {
+      headers: path.endsWith('.png') ? {'Content-Type':'image/png'} : {}
+    });
   } }
 };
 let mf;
@@ -92,11 +94,23 @@ try {
   assert.doesNotMatch(publicPage, /name="email"|data-sitekey=/);
   assert.match(landing.headers.get('content-security-policy'), /media-src 'self'/);
   const site = 'https://streamyourfilm.com';
+  for (const asset of ['/setup/filmmaker-home.js', '/setup/chart.js', '/program.svg', '/market-street-still.webp', '/faq.css', '/faq-player.png', '/favicon.svg?v=2']) {
+    const response = await mf.dispatchFetch(site + asset);
+    assert.equal(response.status, 200, asset);
+    assert.ok((await response.arrayBuffer()).byteLength, asset);
+  }
+  const social = site + '/stream-social.png';
+  const image = await mf.dispatchFetch(social);
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  const png = Buffer.from(await image.arrayBuffer());
+  assert.equal(png.toString('ascii', 1, 4), 'PNG');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+  assert.equal((await mf.dispatchFetch(social, {method:'HEAD'})).status, 200);
   const discovery = await mf.dispatchFetch(site + '/robots.txt');
   assert.match(await discovery.text(), /Sitemap: https:\/\/streamyourfilm\.com\/sitemap\.xml/);
   const sitemap = await mf.dispatchFetch(site + '/sitemap.xml');
   assert.match(sitemap.headers.get('content-type'), /application\/xml/);
-  const pages = ['/', '/faq', '/privacy'];
+  const pages = ['/', '/faq', '/terms', '/privacy', '/subprocessors'];
   assert.deepEqual([...((await sitemap.text()).matchAll(/<loc>(.*?)<\/loc>/g))].map(m => m[1]), pages.map(path => site + path));
   for (const path of pages) {
     const res = await mf.dispatchFetch(site + path + '?campaign=sample');
@@ -104,11 +118,19 @@ try {
     const page = await res.text();
     assert.ok(page.includes('rel="canonical" href="' + site + path + '"'));
     assert.ok(page.includes('property="og:url" content="' + site + path + '"'));
+    assert.ok(page.includes('property="og:image" content="' + social + '"'));
+    assert.ok(page.includes('name="twitter:card" content="summary_large_image"'));
+    assert.doesNotMatch(page.split('</head>')[0], /campaign=|noindex/);
+    assert.match(res.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(page.match(/<h1\b/g)?.length, 1);
+    assert.doesNotMatch(page, /github\.com|Stream is open source/i);
+    for (const link of ['/terms', '/privacy', '/subprocessors'])
+      assert.ok(page.split('<footer')[1].includes('href="' + link + '"'));
     assert.match(page, /name="description" content="[^"]+"/);
   }
   for (const path of ['/setup/admin/header-session', '/setup/faq', '/setup/dashboard', '/admin/sign-in',
-      '/poster-frame', '/example/market-street', '/setup/agreement/pilot-live-v1']) {
+      '/poster-frame', '/example/market-street', terms.path, '/setup/agreement/pilot-live-v1']) {
     const res = await mf.dispatchFetch(site + path, {method:'HEAD', redirect:'manual'});
     assert.equal(res.headers.get('x-robots-tag'), 'noindex', path);
     assert.match(res.headers.get('cache-control'), /no-store/, path);
@@ -125,11 +147,10 @@ try {
   const tail = await mf.dispatchFetch(film, { headers: { Range: 'bytes=-2' } });
   assert.equal(tail.status, 206);
   assert.deepEqual(Buffer.from(await tail.arrayBuffer()), movieFixture.subarray(-2));
-  const sandbox = await mf.dispatchFetch('https://streamyourfilm.com/example/market-street/checkout?offer=rent&tip=10', {
+  const removed = await mf.dispatchFetch('https://streamyourfilm.com/example/market-street/checkout?offer=rent&tip=10', {
     method: 'POST', headers: { Origin: 'https://streamyourfilm.com' }
   });
-  assert.equal(sandbox.status, 200);
-  assert.equal((await sandbox.json()).amount, 550);
+  assert.ok([404, 405].includes(removed.status), 'The public demo has no payment endpoint: ' + removed.status);
   const home = await mf.dispatchFetch('https://streamyourfilm.com/setup/home', {redirect:'manual'});
   assert.equal(home.headers.get('location'), '/');
   const res = await mf.dispatchFetch('https://streamyourfilm.com/admin/sign-up');
@@ -138,10 +159,15 @@ try {
   assert.match(html, /Sign up for Stream/);
   console.log('Worker homepage and SQLite store opened.');
   for (const [name, test] of [
-    ['faq', /How do I put a film/],
+    ['', /Vimeo import<small>Coming soon/],
+    ['faq', /How do I put a film.*id="vimeo".*Coming soon.*Add a film/s],
     ['privacy', /<h1>Privacy policy<\/h1>/],
+    ['terms', /Version 3.*charged real money/s],
+    ['subprocessors', /Cloudflare.*Resend.*Stripe.*University of New Mexico.*Vimeo/s],
+    ['setup/agreement/filmmaker-v2', /Version 2/],
     ['example/market-street', /data-payment-mode="example"/],
-    ['setup/agreement/pilot-live-v1', /charged real money/],
+    [terms.path.slice(1), /Stream takes no cut/],
+    ['setup/agreement/pilot-live-v1', /Live pilot edition 1/],
     ['admin/sign-in', /Email me a sign-in link/]
   ]) {
     const r = await mf.dispatchFetch('https://streamyourfilm.com/' + name);
@@ -158,7 +184,7 @@ try {
       redirect: 'manual'
     });
   const get = (path, cookie) => mf.dispatchFetch(origin + path, { headers: { cookie }, redirect: 'manual' });
-  const fields = { email: 'maker@example.test', agreement: 'pilot-live-v1', 'cf-turnstile-response': 'valid' };
+  const fields = { email: 'maker@example.test', agreement: terms.version, 'cf-turnstile-response': 'valid' };
   assert.equal((await post('/admin/sign-up/request', fields, undefined, 'https://other.example')).status, 403);
   assert.equal((await post('/admin/sign-up/request', { ...fields, 'cf-turnstile-response': 'bad' })).status, 400);
   assert.equal((await post('/admin/sign-up/request', { ...fields, agreement: 'pilot-v1' })).status, 400);
@@ -184,7 +210,7 @@ try {
   assert.equal((await post('/admin/sign-up', { agreement: fields.agreement, code })).status, 401);
   const signupWorkspace = await (await get('/setup/settings', cookie)).text();
   assert.match(signupWorkspace, /maker@example.test/);
-  assert.match(signupWorkspace, /when the media service is available/);
+  assert.match(signupWorkspace, /Only account access is available/);
   assert.equal((await get('/setup/admin', cookie)).status, 303);
   assert.equal((await get('/setup/home', cookie)).headers.get('location'), '/setup/dashboard');
   assert.equal(
@@ -207,13 +233,37 @@ try {
     } else assert.equal(session, null);
   }
   await checkHeader('', null);
+  for (const value of [cookie, acookie]) await checkHeader(value + '; ' + value, null);
   await checkHeader(cookie, '/setup/sign-out');
   await checkHeader(acookie, '/setup/admin/sign-out');
   assert.match(await (await get('/setup/admin', acookie)).text(), /Platform analytics/);
   await mf.dispose();
-  mf = await start('container', { STREAM_WORKSPACE_PHASE: 'full', STRIPE_CONNECT_SECRET_KEY: 'sk_live_fixture',
+  mf = await start('container', { STREAM_WORKSPACE_PHASE: 'full', STRIPE_CONNECT_SECRET_KEY: 'sk_live_fixture', STRIPE_CONNECT_CLIENT_ID: 'ca_fixture',
     CLOUDFLARE_OAUTH_CLIENT_ID: 'test-client', CLOUDFLARE_OAUTH_CLIENT_SECRET: 'fixture-secret',
     STREAM_SALES_TERRITORIES: 'worldwide' });
+  // A fresh email address needs no invitation or operator action on the full deployment.
+  const signupPage = await (await get('/admin/sign-up', '')).text();
+  assert.ok(signupPage.includes(terms.path));
+  assert.ok(signupPage.includes('name="agreement" value="' + terms.version + '" required'));
+  assert.doesNotMatch(signupPage, /\b(pilot|beta)\b|Only account access|test payments/i);
+  assert.equal((await post('/admin/sign-up/request', {...fields, email:'new@example.test'})).status, 200);
+  const signupResult = await post('/admin/sign-up', { agreement:terms.version, code:await lastCode(3) });
+  assert.equal(signupResult.status, 303);
+  assert.equal(signupResult.headers.get('location'), '/setup/settings');
+  const newCookie = signupResult.headers.get('set-cookie').split(';')[0];
+  const firstSettings = await (await get('/setup/settings', newCookie)).text();
+  for (const text of ['new@example.test','Open Cloudflare R2','Create a Stripe account',
+      'Connect my Stripe account','Viewers can pay wherever Stripe can process their payment.']) {
+    assert.ok(firstSettings.includes(text), text);
+  }
+  assert.doesNotMatch(firstSettings, /\b(pilot|beta)\b|test payments|Only account access/i);
+  const firstDashboard = await (await get('/setup/dashboard', newCookie)).text();
+  assert.match(firstDashboard, /Add a film/);
+  assert.match(firstDashboard, /disabled>Import from Vimeo <small>Coming soon/);
+  assert.doesNotMatch(firstDashboard, /href="\/setup\/vimeo"/);
+  assert.match(firstDashboard, /Add at least two films to your library to create a program/);
+  assert.equal((await get('/setup/admin', newCookie)).status, 303);
+  console.log('Verified public signup to full R2, Stripe and dashboard controls without an invitation.');
   const ns = await mf.getDurableObjectNamespace('STREAM_STORE');
   const ledger = ns.get(ns.idFromName('pilot-live'));
   async function call(method, ...args) {
@@ -278,7 +328,8 @@ try {
     assert.match(await tab.text(), expected);
   }
   for (const path of ['/setup/dashboard.js', '/setup/save-state.js', '/setup/film-embed.js', '/setup/thumbnail.js', '/setup/thumbnail-frame.js', '/setup/poster-preview.js', '/setup/poster-display.js', '/setup/program-player.js', '/program-lineup.css']) {
-    assert.equal(await (await get(path, cookie)).text(), 'asset');
+    const source = await readFile(new URL('../.local/worker-assets' + path, import.meta.url), 'utf8');
+    assert.equal(await (await get(path, cookie)).text(), source, path);
   }
   const posterFrame = await get('/poster-frame');
   assert.equal(posterFrame.status, 200);
@@ -295,6 +346,9 @@ try {
   assert.equal((await post('/setup/next', { csrf: maker.csrf }, cookie)).status, 503);
   const adminPage = await (await get('/setup/admin', acookie)).text();
   assert.match(adminPage, /Platform analytics/);
+  assert.match(adminPage, /Stream income.*Filmmaker net.*Tip rate/s);
+  assert.match(adminPage, /new@example.test/);
+  assert.match(await (await get('/setup/admin?sort=netRevenue', acookie)).text(), /aria-sort="descending"><a [^>]*>Filmmaker net/);
   assert.match(adminPage, /action="\/setup\/admin\/watermark"/);
   assert.match(adminPage, /new-mexico\.csv/);
   assert.match(adminPage,/action="\/setup\/admin\/monthly-sales"/);

@@ -1,4 +1,4 @@
-import { screeningManager } from './film-workspace.js';
+import { groupProgress, screeningManager, screeningProgress } from './film-workspace.js';
 import { audiencePage, programAudiencePage } from './audience.js';
 import { billingForBucket } from './storage-billing.js';
 import { checkoutAvailability } from './filmmaker-help.js';
@@ -38,9 +38,17 @@ export function filmmakerSettings({ store, session, env = {}, provider, salesTer
   });
 }
 
-export function filmmakerDashboard({ store, session, viewer, previewOrigin = viewer, searchParams, error,
+export function filmmakerDashboard({ store, session, vimeoAvailable, viewer, previewOrigin = viewer, searchParams, error,
   selectionFilm = searchParams?.get('film'), listedFilmIds, tab = searchParams?.get('tab'), metricsOnly = false }) {
   const owner = session.owner;
+  if (metricsOnly && tab === 'screeners' && selectionFilm) {
+    return store.screeningLinks(owner, selectionFilm)
+      .flatMap(link => {
+        if (!link.restricted) return link.aggregate ? groupProgress(link) : '';
+        if (link.state === 'revoked' || link.deadline <= Date.now()) return '';
+        return link.guests.map(screeningProgress);
+      }).join('');
+  }
   const films = store.dashboardFilms(owner, listedFilmIds, { includeSubtitles: !metricsOnly });
   const programs = metricsOnly ? store.programStats(owner) : store.programs(owner);
   const recentRevenue = films.some(f => f.stats.revenue) || programs.some(p => p.stats.revenue)
@@ -61,7 +69,7 @@ export function filmmakerDashboard({ store, session, viewer, previewOrigin = vie
     searchParams.has('uploaded') ? 'Your video is ready. The program changed during upload. Choose the video under Opening or Closing.' :
     searchParams.get('saved') === '1' ? 'Program draft saved.' : '';
   return renderDashboard({
-    ...store.dashboardDraft(owner), films, programs, recentRevenue, programPreviewDuration, programExtras, extraTracks, programNotice,
+    ...store.dashboardDraft(owner), vimeoAvailable, films, programs, recentRevenue, programPreviewDuration, programExtras, extraTracks, programNotice,
     csrf: session.csrf, owner: session.email || owner, error, origin: viewer, previewOrigin,
     selectionFilm, tab, panel, infoSaved: searchParams.get('saved') === 'details',
     selection: searchParams.has('include') || searchParams.has('poster') ? searchParams.getAll('include').join(',') : undefined,

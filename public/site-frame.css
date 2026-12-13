@@ -7,7 +7,22 @@ body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100
   display: inline-flex; align-items: center; gap: .5rem; color: inherit; text-decoration: none;
   font-size: clamp(1.5rem, 7vw, 2.5rem); font-weight: 750; line-height: 1; letter-spacing: -.045em;
 }
-.brand img { display: block; width: clamp(2rem, 8vw, 3rem); height: auto; }
+.brand svg { display: block; width: clamp(2rem, 8vw, 3rem); height: auto; }
+/* Two passes in the workspace. The homepage shares the hero’s pause control. */
+@media (prefers-reduced-motion: no-preference) {
+  .brand use + use { animation: stream-drift 2s linear 2; }
+  .brand use:nth-child(3) { animation-delay: .3s; }
+  .brand use:nth-child(4) { animation-delay: .6s; }
+  .brand use:nth-child(5) { animation-delay: .9s; }
+  .brand.loop use + use { animation-iteration-count: infinite; }
+  .brand.paused use + use { animation-play-state: paused; }
+}
+@keyframes stream-drift {
+  0%, 100% { transform: translateX(0); opacity: 1; }
+  49% { transform: translateX(9px); opacity: 0; }
+  50% { transform: translateX(-8px); opacity: 0; }
+  75% { opacity: 1; }
+}
 .site-footer { margin-block-start: auto; border-block-start: 1px solid var(--line, #404040); }
 .site-footer-inner {
   width: var(--page-width); margin-inline: auto; padding-block: 1.25rem;
@@ -16,14 +31,21 @@ body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100
   color: var(--muted, #c9c9c9); font-size: .8125rem; letter-spacing: .025em;
 }
 .site-footer-inner a { display: block; align-content: center; min-height: 44px; }
+.legal-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; }
+.legal-links a { color: inherit; text-underline-offset: .18em; }
 .site-footer-inner img { display: block; filter: var(--footer-logo-filter, none); }
 .site-footer .appearance select { width: auto; margin: 0; height: 2.75rem; font-size: 1rem; }
 :root:not([data-appearance-ready]) .appearance { display: none; }
+@media (max-width: 45rem) {
+  .site-footer-inner { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .site-footer .appearance { grid-area: 1 / 3; justify-self: end; }
+  .legal-links { grid-column: 1 / -1; justify-content: space-between; column-gap: .5rem; }
+}
 @media (max-width: 27rem) {
   .site-footer-inner { column-gap: .375rem; padding-block: .75rem; letter-spacing: normal; }
   .site-footer-inner img { width: 1.5rem; height: auto; }
   .site-footer .appearance select { padding-inline: .5rem 1.625rem; }
-  .privacy-link span { display: none; }
+  .legal-links span { display: none; }
 }
 @media (max-width: 22rem) {
   .site-footer-inner { width: calc(100% - 1.25rem); column-gap: .25rem; font-size: .75rem; }

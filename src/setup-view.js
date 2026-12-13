@@ -3,8 +3,8 @@ import { billingPanel, storageSize } from './storage-billing.js';
 import { couponPanel } from './coupons.js';
 import { lastClosedMonth, reportingMonth } from './nm-tax-report.js';
 import { bucketSelection, hasVideoExtension } from './bucket-videos.js';
-import { sumFilmStats } from './analytics.js';
-import { overviewHeadline, revenueHistory } from './dashboard-overview.js';
+import { platformSorts, sumFilmStats } from './analytics.js';
+import { overviewHeadline, platformHistory, revenueHistory } from './dashboard-overview.js';
 import { savedPreviewSeconds } from './prices.js';
 import { formatDuration, hidden, priceFields, programOfferSummary, rowActions } from './offer-fields.js';
 import { payoutCountryOptions } from './payout-countries.js';
@@ -196,17 +196,18 @@ export function renderSettingsPage({ couponSettings, filmmaker = {}, csrf, strip
       ])}`);
 }
 
-const primaryLabels = { plays: 'Paid plays', averageWatch: 'Avg. watch time', rentals: 'Rentals', purchases: 'Purchases', netRevenue: 'Net Revenue' };
+const platformHeadline = { income:'Stream income', netRevenue:'Filmmaker net', revenue:'Gross sales', paidOrders:'Paid orders', tipRate:'Tip rate' };
+const platformViewing = { previews:'Preview starts', plays:'Paid plays', averageWatch:'Avg. watch time', rentals:'Rentals', purchases:'Purchases' };
 const detailLabels = {
   previews: 'Preview starts', revenue: 'Revenue',
   processingFees: 'Stripe fees', filmTaxFees: 'Stripe Tax fees', taxCollected: 'Tax charged'
 };
-const platformDetails = { ...detailLabels, platformTips: 'Platform tips after tax and fees', tipTaxFees: 'Tip tax fees', transfersToReview: 'Transfers to review' };
-const platformLabels = {...primaryLabels, ...platformDetails};
-const moneyFields = new Set(['revenue', 'netRevenue', 'processingFees', 'filmTaxFees', 'tipTaxFees', 'platformTips', 'taxCollected']);
+const platformFees = { processingFees:'Card fees', filmTaxFees:'Stripe Tax fees', taxCollected:'Tax charged', tipCardFees:'Tip card fees', tipTaxFees:'Tip tax fees' };
+const moneyFields = new Set(['income', 'tipCardFees', 'revenue', 'netRevenue', 'processingFees', 'filmTaxFees', 'tipTaxFees', 'platformTips', 'taxCollected']);
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const count = new Intl.NumberFormat('en-US');
 function displayStat(stats, key) {
+  if (key === 'tipRate') return stats.paidOrders ? Math.round(100 * stats.tippedOrders / stats.paidOrders) + '%' : '—';
   if (key === 'netPerOrder') {
     const orders = stats.rentals + stats.purchases;
     return orders ? usd.format(stats.netRevenue / orders / 100) : '—';
@@ -226,7 +227,6 @@ function displayStat(stats, key) {
   return moneyFields.has(key) ? usd.format(stats[key] / 100) : count.format(stats[key]);
 }
 function statsList(stats, id = 'overview', { history, platform = false } = {}) {
-  const details = platform ? platformDetails : detailLabels;
   const reported = stats.rentals + stats.purchases - stats.estimatedOrders;
   const payments = n => n + (n === 1 ? ' payment' : ' payments');
   const explanations = {
@@ -241,15 +241,18 @@ function statsList(stats, id = 'overview', { history, platform = false } = {}) {
     netRevenue: 'What filmmakers keep after card fees, their share of confirmed Stripe Tax fees, and any adjustments Stripe has recorded against the sale.' +
       (stats.estimatedOrders ? ' Card fees are still estimated for ' + payments(stats.estimatedOrders) + '.' : '') +
       (stats.pendingTaxFees ? ' The Stripe Tax fee is still pending for ' + payments(stats.pendingTaxFees) + '.' : ''),
-    processingFees: 'We subtract these card fees from revenue. We use an estimate until Stripe confirms each fee.' +
+    processingFees: 'These are the card fees for the sale. Stream covers any extra fees on platform tips. We use an estimate until Stripe confirms each fee.' +
       (reported ? ' Stripe has confirmed ' + usd.format(stats.reportedFees / 100) + ' on ' + payments(reported) + '.' : '') +
       (stats.estimatedOrders ? ' The remaining ' + usd.format((stats.processingFees - stats.reportedFees) / 100) + ' is estimated for ' + payments(stats.estimatedOrders) + '.' : ''),
     filmTaxFees: 'The filmmaker\'s share of Stripe\'s fee for calculating tax on film or program sales. Stream covers the tip\'s share.' +
       (stats.pendingTaxFees ? ' Awaiting confirmation for ' + payments(stats.pendingTaxFees) + '.' : ''),
     taxCollected: 'The original tax at checkout, including any tax that came out of the tip.',
-    platformTips: 'Optional tips left for Stream, after any tax included in the tip and the tip\'s share of confirmed Stripe Tax fees.',
-    tipTaxFees: 'The part of the confirmed Stripe Tax fee paid from the Stream tip.',
-    transfersToReview: 'Payments with an external adjustment that may affect a transfer. Open Stripe to review them.'
+    income: 'Tips after tax and the extra fees Stream pays. We exclude payments with pending fees, refunds, revoked access or unresolved or lost disputes.' +
+      (stats.excludedTips ? ' Before those exclusions, tips less recorded fees and tax total ' + displayStat(stats, 'platformTips') + '.' : ''),
+    tipCardFees: 'The extra card fees Stream covers when a viewer tips.',
+    paidOrders: 'Completed rentals and purchases with a payment, including orders later refunded. Free coupons don’t count.',
+    tipRate: count.format(stats.tippedOrders) + ' of ' + count.format(stats.paidOrders) + ' paid orders included a platform tip at checkout, before any refunds.',
+    tipTaxFees: 'The part of the confirmed Stripe Tax fee paid from the Stream tip.'
   };
   const list = labels => '<dl class="film-stats">' + Object.entries(labels).map(([key, label]) =>
     `<div data-stat="${key}"><dt data-field-help="${escapeHtml(explanations[key])}">${label}</dt><dd>${displayStat(stats, key)}</dd></div>`
@@ -259,13 +262,18 @@ function statsList(stats, id = 'overview', { history, platform = false } = {}) {
     ? `<p class="hint net-calculation">${displayStat(stats, 'revenue')} revenue − ${displayStat(stats, 'processingFees')} Stripe fees` +
       `${taxFee} − ${usd.format(stats.paymentAdjustments / 100)} Stripe adjustment = <strong>${displayStat(stats, 'netRevenue')} net revenue</strong></p>`
     : '';
-  const breakdown = '<h3>Viewing and sales breakdown</h3>';
+  const chart = history === undefined ? '' : `<div data-overview-part="history">${history}</div>`;
+  const breakdown = platform
+    ? list(platformViewing) + list(platformFees)
+    : (history ? '<div class="section-head"><h3>Viewing and sales breakdown</h3><a href="/setup/settings#payments">Payment settings</a></div>' : '') + list(detailLabels);
   return `<div class="analytics-summary" data-report="${escapeHtml(id)}"${stats.estimatedOrders || stats.pendingTaxFees ? ' data-pending-fees' : ''}>
-    ${platform ? list(primaryLabels) : overviewHeadline(stats, list)}
-    <section class="analytics-breakdown">${history ?
-      `<div class="section-head">${breakdown}<a href="/setup/settings#payments">Payment settings</a></div>` : platform ? breakdown : ''}
-      ${list(details)}${adjustmentNote}</section>
-    ${history ? `<div data-overview-part="history">${history}</div>` : ''}</div>`;
+    ${platform ? list(platformHeadline) + chart : overviewHeadline(stats, list)}
+    <section class="analytics-breakdown">${breakdown}${adjustmentNote}</section>
+    ${platform ? '' : chart}</div>`;
+}
+
+function overviewHeader(admin = false) {
+  return `<header class="section-head"><div class="settings-title"><h2>Overview</h2><span class="hint">All time</span></div>${analyticsGuide(admin)}</header>`;
 }
 
 function analyticsGuide(admin = false) {
@@ -298,50 +306,102 @@ export function watermarkLookupPage(csrf, code, {incomplete, matches}, customer)
     <h1>Rental watermark lookup</h1>${result}${watermarkForm(csrf,code,incomplete)}`,{admin:true});
 }
 
-export function renderPlatformDashboard(csrf, report, metricsOnly = false, mode = 'test') {
-  const { owner, rows, page, pages, total, makers } = report;
-  const url = (maker, number = 1) => {
+function platformDirectory(report, metricsOnly) {
+  const { owner, rows, page, pages, total, sort } = report;
+  const platform = owner === null;
+  const url = (maker, number = 1, order = sort) => {
     const query = new URLSearchParams();
     if (maker !== null) query.set('maker', maker);
     if (number > 1) query.set('page', String(number));
+    if (order !== 'income') query.set('sort', order);
     return '/setup/admin' + (query.size ? '?' + escapeHtml(query.toString()) : '');
   };
-  const platform = owner === null;
-  const detailColumn = key => key in platformDetails ? ' class="detail-column"' : '';
-  const headers = Object.entries(platformLabels).map(([key, label]) => `<th scope="col"${detailColumn(key)}>${label}</th>`).join('');
-  const tableRows = rows.map(row => {
-    const name = platform ? `<a href="${url(row.name)}">${escapeHtml(row.name)}</a>` : escapeHtml(row.title);
-    const cells = Object.keys(platformLabels).map(key => `<td${detailColumn(key)}>${displayStat(row, key)}</td>`).join('');
-    return `<tr data-report-row="${escapeHtml(platform ? row.name : row.id)}"><th scope="row">${name}</th>${platform ? `<td>${row.films}</td>` : ''}${cells}</tr>`;
+  const primary = { ...platformHeadline, plays:'Paid plays' };
+  const labels = { ...primary, ...platformViewing, tippedOrders:'Tipped orders', excludedTips:'Tips excluded',
+    platformTips:'Tips before adjustments', ...platformFees, transfersToReview:'Transfers to review' };
+  const keys = Object.keys(labels);
+  const column = key => !(key in primary) ? ' class="detail-column"' :
+    ['income', 'netRevenue', sort].includes(key) ? '' : ' class="wide-column"';
+  const body = rows.map(row => {
+    const label = platform ? `<a href="${url(row.name)}">${escapeHtml(row.label)}</a>` : escapeHtml(row.title || 'Untitled program');
+    const kind = platform ? libraryCounts(row) : row.id.startsWith('p-') ? 'Program' : 'Film';
+    const cells = keys.map(key => {
+      const share = key === 'income' && total.income > 0
+        ? `<progress aria-label="Share of Stream income" value="${row.income}" max="${total.income}"></progress>` : '';
+      return `<td${column(key)}>${displayStat(row, key)}${share}</td>`;
+    }).join('');
+    return `<tr data-report-row="${escapeHtml(platform ? row.name : row.id)}"><th scope="row">${label}<small>${kind}</small></th>${cells}</tr>`;
   }).join('');
-  const overview = statsList(total, 'overview', { platform: true });
-  const showTax = mode === 'live' && platform;
-  const alert = showTax ? `<div data-transfer-alert aria-live="polite">${report.overdueFees ? `<p class="feedback error"><a href="/setup/admin/tax-fees?overdue=1">
-    ${report.overdueFees} filmmaker transfer${report.overdueFees === 1 ? ' has' : 's have'} waited over four days for fee confirmation. Review overdue fees</a></p>` : ''}</div>` : '';
-  if (metricsOnly) return alert + overview + '<table><tbody>' + tableRows + '</tbody></table>';
-  const latestMonth = showTax ? lastClosedMonth() : null;
+  const tbody = `<tbody data-directory>${body}</tbody>`;
+  if (metricsOnly) return '<table>' + tbody + '</table>';
+  const heading = platform ? 'Filmmakers' : 'Films and programs';
+  if (!rows.length) return `<section class="film-card"><h2>${heading}</h2><p>${platform ? 'No filmmakers yet.' : 'No films or programs yet.'}</p></section>`;
+  function header(key, label) {
+    const active = sort === key;
+    const ascending = key === 'name';
+    const sortable = platformSorts.includes(key);
+    const order = active ? ` aria-sort="${ascending ? 'ascending' : 'descending'}"` : '';
+    const arrow = active ? `<span aria-hidden="true"> ${ascending ? '↑' : '↓'}</span>` : '';
+    return `<th scope="col"${ascending ? '' : column(key)}${order}>${sortable
+      ? `<a href="${url(owner, 1, key)}#directory">${label}${arrow}</a>` : label}</th>`;
+  }
   const paging = pages > 1 ? `<nav class="film-actions" aria-label="Report pages">
-    ${page > 1 ? `<a href="${url(owner, page - 1)}">Previous</a>` : ''} Page ${page} of ${pages}
-    ${page < pages ? `<a href="${url(owner, page + 1)}">Next</a>` : ''}</nav>` : '';
+    ${page > 1 ? `<a href="${url(owner, page - 1)}#directory">Previous</a>` : ''} Page ${page} of ${pages}
+    ${page < pages ? `<a href="${url(owner, page + 1)}#directory">Next</a>` : ''}</nav>` : '';
+  return `<section id="directory" class="film-card platform-directory">
+    <header class="section-head"><h2>${heading}</h2>
+      <label class="analytics-columns"><input type="checkbox"> More columns</label></header>
+    <div class="analytics-table" role="region" aria-label="${heading} by performance" tabindex="0">
+      <table><thead><tr>${header('name',platform ? 'Filmmaker' : 'Title')}${keys.map(k => header(k, labels[k])).join('')}</tr></thead>${tbody}</table>
+    </div>${paging}
+    <small class="hint detail-column">Tips before adjustments include refunded orders and reflect the tax and fees recorded so far. Stream income excludes adjusted orders and tips with pending fees.</small></section>`;
+}
+
+function libraryCounts({ films, programs }) {
+  const n = (value, noun) => count.format(value) + ' ' + noun + (value === 1 ? '' : 's');
+  return n(films,'film') + (programs ? ' · ' + n(programs,'program') : '');
+}
+
+function platformTools(csrf, live) {
+  const month = lastClosedMonth();
+  return `<div class="platform-tools">
+    ${live ? `<section class="film-card"><h2>Monthly sales reconciliation</h2>
+      <form method="post" action="/setup/admin/monthly-sales">
+        ${hidden('csrf',csrf)}<label>Sales month<input type="month" name="month" required value="${month}" max="${month}"></label>
+        <button>Reconcile sales</button></form></section>
+    <section class="film-card"><h2>New Mexico sales</h2>
+      <form method="get" action="/setup/admin/new-mexico.csv">
+        <label>Reporting month<input type="month" name="month" required value="${reportingMonth()}"></label>
+        <button class="secondary">Download totals</button></form>
+      <small class="hint">District totals for orders where Stream calculated New Mexico tax.</small></section>` : ''}
+    <section class="film-card"><h2>Rental watermark lookup</h2>${watermarkForm(csrf)}
+      <small class="hint">Enter the eight characters shown in the footage.</small></section></div>`;
+}
+
+export function renderPlatformDashboard(csrf, report, metricsOnly = false, mode = 'test') {
+  const { owner, total, makers, overdueFees } = report;
+  const platform = owner === null;
+  const back = '/setup/admin' + (report.sort === 'income' ? '' : '?sort=' + report.sort) + '#directory';
+  const live = mode === 'live' && platform;
+  const notes = [];
+  if (live && overdueFees) notes.push(`<p class="feedback error"><a href="/setup/admin/tax-fees?overdue=1">
+    ${overdueFees} filmmaker transfer${overdueFees === 1 ? ' has' : 's have'} waited over four days for fee confirmation. Review overdue fees</a></p>`);
+  if (total.transfersToReview) notes.push(`<p><strong>Transfers to review (${total.transfersToReview})</strong> · Check adjusted charges in Stripe. An adjustment can hold an unpaid transfer or require a reversal after funds were sent.</p>`);
+  if (total.excludedTips) notes.push(`<p>Stream income excludes ${total.excludedTips} tip${total.excludedTips === 1 ? '' : 's'} on adjusted orders or payments with pending fees.</p>`);
+  if (total.pendingTaxFees || total.estimatedOrders) notes.push(live && total.pendingTaxFees
+    ? '<p>Filmmaker net may change. <a href="/setup/admin/tax-fees">Review pending Stripe Tax fees</a></p>'
+    : '<p>Filmmaker net may change as Stripe confirms fees.</p>');
+  const alert = `<div class="platform-notes" data-transfer-alert aria-live="polite">${notes.join('')}</div>`;
+  const overview = statsList(total, 'overview', { platform:true, history:platformHistory(report) });
+  const directory = platformDirectory(report, metricsOnly);
+  if (metricsOnly) return alert + overview + directory;
   return workspacePage('Platform analytics', csrf, `
-    <div class="workspace-intro">${platform ? '' : '<a href="/setup/admin">All filmmakers</a>'}
-      <h1>${platform ? 'Platform analytics' : escapeHtml(owner)}</h1>
-      <p class="account">${platform ? makers + ' filmmakers · ' : ''}${total.films} films${total.programs ? ' · ' + total.programs + ' programs' : ''}</p></div>
-    ${alert}<section class="film-card"><h2>Overview</h2>${overview}${analyticsGuide(true)}
-      ${mode === 'live' && platform && total.pendingTaxFees ? '<p><a href="/setup/admin/tax-fees">Review pending Stripe Tax fees</a></p>' : ''}
-      ${total.transfersToReview ? '<p class="hint">Review the affected marketplace charges in Stripe. An adjustment can hold an unpaid transfer or require a reversal after funds were sent.</p>' : ''}</section>
-    ${showTax ? `<section class="film-card"><h2>Monthly sales reconciliation</h2><form class="film-actions report-download" method="post" action="/setup/admin/monthly-sales">
-        ${hidden('csrf',csrf)}<label>Sales month<input type="month" name="month" required value="${latestMonth}" max="${latestMonth}"></label>
-        <button>Reconcile sales</button></form>
-        <form class="film-actions report-download" method="get" action="/setup/admin/new-mexico.csv">
-        <label>New Mexico sales month<input type="month" name="month" required value="${reportingMonth()}"></label>
-        <button type="submit">Download totals</button></form>
-        <small>These totals cover orders where Stream calculated New Mexico tax. Use the district totals when preparing the New Mexico return.</small></section>` : ''}
-    <section class="film-list"><h2>${platform ? 'Filmmakers' : total.programs ? 'Films and programs' : 'Films'}</h2>
-      ${tableRows ? `<label class="analytics-columns"><input type="checkbox"> Show detailed metrics</label><div class="analytics-table" role="region" aria-label="${platform ? 'Filmmaker' : 'Film'} analytics" tabindex="0"><table><thead><tr>
-        <th scope="col">${platform ? 'Filmmaker' : 'Film'}</th>${platform ? '<th scope="col">Films</th>' : ''}${headers}</tr></thead><tbody>${tableRows}</tbody></table></div>` : '<p>No results yet.</p>'}
-      ${paging}</section>
-    ${platform && mode !== 'signup' ? '<section class="film-card"><h2>Rental watermark lookup</h2><p>Enter the eight-character code visible in the footage to find the rental.</p>' + watermarkForm(csrf) + '</section>' : ''}`, { admin: true });
+    <header class="workspace-intro">${platform ? '' : `<a href="${back}">All filmmakers</a>`}
+      <div class="section-head"><h1>${platform ? 'Platform analytics' : escapeHtml(report.label)}</h1>
+      <p class="account">${platform ? count.format(makers) + (makers === 1 ? ' filmmaker' : ' filmmakers') + ' · ' : ''}${libraryCounts(total)}</p></div></header>
+    <section class="film-card platform-overview" id="overview">${overviewHeader(true)}${overview}${alert}</section>
+    ${directory}
+    ${platform && mode !== 'signup' ? platformTools(csrf, live) : ''}`, { admin:true });
 }
 
 function creditEditor(film, limit) {
@@ -414,7 +474,7 @@ function embedBuilder(film, url, previewUrl, selection, style, program = false) 
     </section>`;
 }
 
-export function renderDashboard({ csrf, owner, error, films, programs = [], recentRevenue, programExtras = [], extraTracks = new Map(), programNotice, origin, previewOrigin = origin, draft, completedDraft = films.some(film => film.id === draft.id), selectionFilm, tab, panel, programPreviewDuration, selection, poster, infoSaved = false, metricsOnly = false }) {
+export function renderDashboard({ csrf, owner, vimeoAvailable = false, error, films, programs = [], recentRevenue, programExtras = [], extraTracks = new Map(), programNotice, origin, previewOrigin = origin, draft, completedDraft = films.some(film => film.id === draft.id), selectionFilm, tab, panel, programPreviewDuration, selection, poster, infoSaved = false, metricsOnly = false }) {
   const items = [...films, ...programs];
   const totals = sumFilmStats(items);
   const history = revenueHistory(recentRevenue, items) || (totals.revenue
@@ -478,9 +538,11 @@ export function renderDashboard({ csrf, owner, error, films, programs = [], rece
     <p class="account">Signed in as ${escapeHtml(owner)}</p></div>
     ${items.some(item => item.id === selectionFilm) ? '' : alert}
     <section class="film-card" id="overview">
-      <header class="section-head"><div class="settings-title"><h2>Overview</h2><span class="hint">All time</span></div>${analyticsGuide()}</header>
+      ${overviewHeader()}
       ${overview}</section>
-    <section class="film-list" id="films"><header class="film-list-header"><h2>Films</h2><div class="film-actions">${add}<a class="primary-link secondary" href="/setup/vimeo">Import from Vimeo</a></div></header>
+    <section class="film-list" id="films"><header class="film-list-header"><h2>Films</h2><div class="film-actions">${add}${vimeoAvailable
+      ? '<a class="primary-link secondary" href="/setup/vimeo">Import from Vimeo</a>'
+      : '<button type="button" class="secondary import-soon" disabled>Import from Vimeo <small>Coming soon</small></button>'}</div></header>
       ${activeFilms.map(titleCard).join('') || '<p>No active films. Choose Add a film to get started.</p>'}</section>
     <section class="film-list" id="programs"><header class="film-list-header"><h2>Programs</h2><div class="film-actions">${continueVideo}${createProgram}</div></header>
       ${activePrograms.map(titleCard).join('') || (activeFilms.length < 2 ? '<p>Add at least two films to your library to create a program.</p>' : '<p>Put two or more films together for a private screening or sell them as a program.</p>')}</section>

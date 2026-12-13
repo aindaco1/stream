@@ -1,10 +1,10 @@
 import { serveScreener } from './screener-viewer.js';
-import { discoveryFile } from './public-discovery.js';
-import { privacyPage } from './privacy-policy.js';
+import { discoveryFile, legalPaths } from './public-discovery.js';
+import { legalPage } from './legal-pages.js';
 import { rangeFor } from './http-range.js';
 import { workspacePage } from './setup-view.js';
 import { staticAsset } from './static-asset.js';
-import { examplePath, exampleCheckout } from './example-checkout.js';
+import { examplePath } from './example-checkout.js';
 import { createServer } from 'node:http';
 import { createCipheriv } from 'node:crypto';
 import { open, readFile } from 'node:fs/promises';
@@ -16,8 +16,8 @@ import { safeVtt } from './media-compat.js';
 import { airplayLeases, captionCues, captionMaster, captionSegment, screenerReference } from './airplay.js';
 import { openFilm } from './media.js';
 import { siteIcons } from './site-frame.js';
-import { agreementModeForPath, renderFilmmakerAgreement } from './filmmaker-agreement.js';
-import { renderFilmmakerFaq } from './filmmaker-help.js';
+import { agreementForPath } from './filmmaker-agreement.js';
+import { canImportVimeo, renderFilmmakerFaq } from './filmmaker-help.js';
 import { createSetup } from './setup.js';
 import { accessPath } from './workspace-access.js';
 import { escapeHtml, posterChoice, selectedFields } from './film-embed.js';
@@ -31,6 +31,9 @@ const assets = new Map([
   ['/favicon.ico', ['../public/favicon.ico', 'image/x-icon']],
   ['/apple-touch-icon.png', ['../public/apple-touch-icon.png', 'image/png']],
   ['/app.js', ['../public/app.js', 'text/javascript']],
+  ['/sign-in.js', ['../public/sign-in.js', 'text/javascript']],
+  ['/browser-proof.js', [import.meta.resolve('@dustwave/worker-core/browser-proof'), 'text/javascript']],
+  ['/screen-access.js', ['../public/screen-access.js', 'text/javascript']],
   ['/screener.js',['../public/screener.js','text/javascript']],
   ['/audience.js',['../public/audience.js','text/javascript']],
   ['/watch-time.js', ['../public/watch-time.js', 'text/javascript']],
@@ -51,7 +54,12 @@ const assets = new Map([
   ['/dust-wave-square.webp', ['../public/dust-wave-square.webp', 'image/webp']],
   ['/offer-display.js', ['../public/offer-display.js', 'text/javascript']],
   ['/play-excerpt.js', ['../public/play-excerpt.js', 'text/javascript']],
+  ['/faq-player.png', ['../public/faq-player.png', 'image/png']],
+  ['/stream-social.png', ['../public/stream-social.png', 'image/png']],
+  ['/faq.css', ['../public/faq.css', 'text/css']],
+  ['/setup/chart.js', ['../public/chart.js', 'text/javascript']],
   ['/filmmaker-home.css', ['../public/filmmaker-home.css', 'text/css']],
+  ['/program.svg', ['../public/program.svg', 'image/svg+xml']],
   ['/market-street-still.webp', ['../public/market-street-still.webp', 'image/webp']],
   ['/site-frame.css', ['../public/site-frame.css', 'text/css']],
   ['/screening.css', ['../public/screening.css', 'text/css']],
@@ -222,28 +230,23 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
       const read = req.method === 'GET' || req.method === 'HEAD';
       const discovery = setup && read && discoveryFile(path);
       if (discovery) return send(200, discovery.type, discovery.body);
-      if (setup && ((read && (path === '/' || path === '/privacy' || path === '/faq')) || path === '/setup' || path.startsWith('/setup/') || accessPath(path))) {
+      if (setup && ((read && (path === '/' || legalPaths.includes(path) || path === '/faq')) || path === '/setup' || path.startsWith('/setup/') || accessPath(path))) {
         return await setup.handle(req, { path, origin, send, sendMp4 });
       }
       const hasWorkspace = workspaceOrigin && workspaceOrigin !== origin && (!publicOrigin || workspaceOrigin.startsWith('https://'));
       if (!setup && read && path === '/' && hasWorkspace) return send(303, 'text/plain', '', { Location: workspaceOrigin + '/' });
-      const edition = agreementModeForPath(path);
-      if (path === '/faq' || path === '/privacy' || edition) {
+      const edition = agreementForPath(path);
+      if (path === '/faq' || legalPaths.includes(path) || edition) {
         if (!read) return fail(405);
         if (hasWorkspace) {
           return send(303, 'text/plain', '', { Location: new URL(path, workspaceOrigin).href });
         }
-        return send(200, 'text/html; charset=utf-8', path === '/privacy' ? privacyPage({viewer: true}) : workspacePage(path === '/faq' ? 'FAQ' : 'Filmmaker agreement', null,
-          path === '/faq' ? renderFilmmakerFaq(mode, checkout?.salesTerritory) : renderFilmmakerAgreement(edition), { faq: path === '/faq', viewer: true }),
+        return send(200, 'text/html; charset=utf-8', legalPage(path, mode, {viewer:true}) ?? workspacePage(path === '/faq' ? 'FAQ' : 'Filmmaker agreement', null,
+          path === '/faq' ? renderFilmmakerFaq(mode, checkout?.salesTerritory, canImportVimeo(demoEnv)) : edition.render(), { faq: path === '/faq', viewer: true }),
           { 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'" });
       }
       if (setup && read && path === '/poster-frame') return send(200, 'text/html; charset=utf-8', editorPosterFrame(template, setup.posterPlayback ?? {mode, payable: Boolean(checkout), checkout, recovery}), editorPosterHeaders);
       if (setup && read && path === examplePath) return send(200, 'text/html; charset=utf-8', examplePlayer(template), exampleHeaders);
-      if (setup && path === examplePath + '/checkout') {
-        const request = new Request(new URL(req.url, origin), { method: req.method, headers: req.headers });
-        const result = await exampleCheckout(request, demoEnv);
-        return send(result.status, 'application/json', await result.text(), Object.fromEntries(result.headers));
-      }
       if (setup && read && Object.hasOwn(exampleMedia, path)) {
         const file = await open(new URL(exampleMedia[path], import.meta.url));
         try {

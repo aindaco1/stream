@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 960 560" width="960" height="560">
+  <title>Three shorts. One ticket.</title>
+  <desc>Three abstract film posters fan out behind a single ticket bearing the Stream play symbol.</desc>
+  <defs>
+    <rect id="poster" width="300" height="450"/>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+    <g id="dark-sheet">
+      <use opacity=".26" filter="url(#lift)" xlink:href="#poster" transform="translate(0 8)"/>
+      <use fill="#181818" stroke="#626262" stroke-width="2" xlink:href="#poster"/>
+    </g>
+    <path id="ray" d="M0 0 4 -230 44 -230Z"/>
+    <path id="contour" d="M-12 144C60 144 94 28 184 28S276 98 336 98"/>
+    <path id="ticket" d="M-196 -73H196Q204 -73 204 -65V-19A19 19 0 0 0 204 19V65Q204 73 196 73H-196Q-204 73 -204 65V19A19 19 0 0 0 -204 -19V-65Q-204 -73 -196 -73Z"/>
+    <g id="stub">
+      <path d="M109 -71V71" stroke="#fafaf7" stroke-width="3" stroke-dasharray="7 8"/>
+      <g fill="#fafaf7" transform="translate(0 -44)">
+        <rect x="118.0" width="4" height="88"/>
+        <rect x="126.0" width="8" height="88"/>
+        <rect x="138.0" width="4" height="88"/>
+        <rect x="146.0" width="5" height="88"/>
+        <rect x="155.0" width="3" height="88"/>
+        <rect x="162.0" width="7" height="88"/>
+        <rect x="173.0" width="4" height="88"/>
+      </g>
+    </g>
+    <g id="stream-mark">
+      <path fill="#fafaf7" d="M12 15.1c0-2 1.7-3 3.4-2l15.8 9.2-1.8 1.1 4.2 1.2.2 1.6-2.4.3.8 1.4 4.8.3-.4 1.9-2.1.4.2 1.3 4.4.4-.4 2-6.1.5.2 1.8 2.3.1-.4 2-4.4.2 1.2 1.5.1 1.7-16.2 9.1c-1.8 1.1-3.4.1-3.4-2z"/>
+      <g fill="#121212">
+        <circle cx="28.5" cy="24.4" r=".9"/><circle cx="31.2" cy="30.1" r="1.1"/>
+        <circle cx="29.7" cy="35.6" r=".9"/><circle cx="27.8" cy="40.5" r=".7"/>
+      </g>
+      <g fill="#c9f43b">
+        <circle cx="34" cy="22.7" r="1"/><circle fill="#fff33d" cx="37" cy="26.1" r="1.2"/>
+        <circle cx="41.2" cy="26.3" r=".85"/><circle cx="39.8" cy="29.7" r="1.1"/>
+        <circle cx="37.6" cy="35.8" r="1.05"/><circle fill="#fa447f" cx="42.1" cy="37.3" r="1.25"/>
+        <circle cx="37.6" cy="40" r=".8"/><circle cx="34" cy="42.2" r="1"/>
+        <circle cx="45.3" cy="23.2" r=".7"/><circle cx="54.1" cy="29.6" r=".8"/>
+        <circle cx="49.6" cy="37.5" r=".75"/>
+      </g>
+      <g fill="none" stroke="#fafaf7" stroke-linecap="round">
+        <path stroke="#009bff" d="M37.5 23.1h3.2m3.5 6.4h4.3m-8.2 3.4h2.8m4.1 0h7.3m-9.9 7.3h1.7" stroke-width="1.75"/>
+      </g>
+    </g>
+  </defs>
+  <g id="short-one" transform="translate(78 52) rotate(-9 150 225)">
+    <use xlink:href="#dark-sheet"/>
+    <svg id="reflection" width="300" height="450" overflow="hidden" fill="#fafaf7">
+      <path fill="#fff33d" d="M35 199a96 96 0 0 1 192 0Z"/>
+      <g stroke="#fafaf7" stroke-linecap="round">
+        <path stroke="#009bff" d="M36 211h190" stroke-width="9.0"/>
+        <path d="M56 224h184" stroke-width="8.6"/>
+        <path d="M42 237h176" stroke-width="8.2"/>
+        <path d="M29 250h170" stroke-width="7.9"/>
+        <path stroke="#009bff" d="M53 263h162" stroke-width="7.5"/>
+        <path d="M70 276h156" stroke-width="7.1"/>
+        <path d="M53 289h148" stroke-width="6.7"/>
+        <path d="M45 302h140" stroke-width="6.3"/>
+        <path stroke="#009bff" d="M70 315h132" stroke-width="6.0"/>
+        <path d="M85 328h124" stroke-width="5.6"/>
+        <path d="M67 341h116" stroke-width="5.2"/>
+        <path d="M63 354h106" stroke-width="4.8"/>
+        <path d="M91 367h96" stroke-width="4.4"/>
+        <path d="M103 380h86" stroke-width="4.1"/>
+        <path d="M84 393h76" stroke-width="3.7"/>
+        <path d="M86 406h62" stroke-width="3.3"/>
+        <path d="M118 419h46" stroke-width="2.9"/>
+      </g>
+    </svg>
+  </g>
+  <g id="short-three" transform="translate(582 52) rotate(9 150 225)">
+    <use xlink:href="#dark-sheet"/>
+    <svg id="waves" width="300" height="450" overflow="hidden" fill="none" stroke="#fafaf7" stroke-width="3.5">
+      <use xlink:href="#contour" transform="translate(0 0)"/>
+      <use xlink:href="#contour" transform="translate(0 13)"/>
+      <use xlink:href="#contour" transform="translate(0 26)"/>
+      <use xlink:href="#contour" transform="translate(0 39)"/>
+      <use xlink:href="#contour" transform="translate(0 52)"/>
+      <use xlink:href="#contour" transform="translate(0 65)"/>
+      <use xlink:href="#contour" transform="translate(0 78)"/>
+      <use xlink:href="#contour" transform="translate(0 91)"/>
+      <use xlink:href="#contour" transform="translate(0 104)"/>
+      <use xlink:href="#contour" transform="translate(0 117)"/>
+      <use stroke="#c9f43b" stroke-width="7" xlink:href="#contour" transform="translate(0 130)"/>
+      <use xlink:href="#contour" transform="translate(0 143)"/>
+      <use xlink:href="#contour" transform="translate(0 156)"/>
+      <use stroke="#009bff" stroke-width="6" xlink:href="#contour" transform="translate(0 169)"/>
+      <use xlink:href="#contour" transform="translate(0 182)"/>
+      <use xlink:href="#contour" transform="translate(0 195)"/>
+      <use xlink:href="#contour" transform="translate(0 208)"/>
+      <use xlink:href="#contour" transform="translate(0 221)"/>
+      <use xlink:href="#contour" transform="translate(0 234)"/>
+      <use xlink:href="#contour" transform="translate(0 247)"/>
+      <use xlink:href="#contour" transform="translate(0 260)"/>
+      <use xlink:href="#contour" transform="translate(0 273)"/>
+      <use xlink:href="#contour" transform="translate(0 286)"/>
+      <use xlink:href="#contour" transform="translate(0 299)"/>
+      <use xlink:href="#contour" transform="translate(0 312)"/>
+      <use xlink:href="#contour" transform="translate(0 325)"/>
+      <use xlink:href="#contour" transform="translate(0 338)"/>
+      <use xlink:href="#contour" transform="translate(0 351)"/>
+      <use xlink:href="#contour" transform="translate(0 364)"/>
+      <use xlink:href="#contour" transform="translate(0 377)"/>
+      <use xlink:href="#contour" transform="translate(0 390)"/>
+      <use xlink:href="#contour" transform="translate(0 403)"/>
+      <use xlink:href="#contour" transform="translate(0 416)"/>
+    </svg>
+  </g>
+  <g id="short-two" transform="translate(324 24) scale(1.04)">
+    <use opacity=".32" filter="url(#lift)" xlink:href="#poster" transform="translate(0 8)"/>
+    <use fill="#fafaf7" stroke="#a8a8a5" stroke-width="2" xlink:href="#poster"/>
+    <svg id="aperture" width="300" height="450" overflow="hidden">
+      <g transform="translate(150 174)" fill="#121212">
+        <use xlink:href="#ray" transform="rotate(0)"/>
+        <use xlink:href="#ray" transform="rotate(20)"/>
+        <use xlink:href="#ray" transform="rotate(40)"/>
+        <use xlink:href="#ray" transform="rotate(60)"/>
+        <use xlink:href="#ray" transform="rotate(80)"/>
+        <use xlink:href="#ray" transform="rotate(100)"/>
+        <use xlink:href="#ray" transform="rotate(120)"/>
+        <use xlink:href="#ray" transform="rotate(140)"/>
+        <use xlink:href="#ray" transform="rotate(160)"/>
+        <use xlink:href="#ray" transform="rotate(180)"/>
+        <use xlink:href="#ray" transform="rotate(200)"/>
+        <use xlink:href="#ray" transform="rotate(220)"/>
+        <use xlink:href="#ray" transform="rotate(240)"/>
+        <use xlink:href="#ray" transform="rotate(260)"/>
+        <use xlink:href="#ray" transform="rotate(280)"/>
+        <use xlink:href="#ray" transform="rotate(300)"/>
+        <use xlink:href="#ray" transform="rotate(320)"/>
+        <use xlink:href="#ray" transform="rotate(340)"/>
+        <circle r="70" fill="#fafaf7"/>
+        <circle r="49"/>
+        <circle r="26" fill="#fa447f"/>
+      </g>
+    </svg>
+  </g>
+  <g id="admission" transform="translate(480 429) rotate(-4)">
+    <use opacity=".32" filter="url(#lift)" xlink:href="#ticket" transform="translate(0 9)"/>
+    <use fill="#121212" stroke="#fafaf7" stroke-width="8" xlink:href="#ticket"/>
+    <use xlink:href="#stub"/>
+    <use xlink:href="#stub" transform="scale(-1 1)"/>
+    <use xlink:href="#stream-mark" transform="translate(-78 -74) scale(2.3)"/>
+  </g>
+</svg>

@@ -381,6 +381,7 @@ test('free rentals and purchases require a confirmed zero-total session and pres
     else assert.equal((await c.offer.authority.verifyDownloadGrant(grant.grant,film)).orderId,orderId);
     assert.ok(c.store.reserveRecovery(c.offer,'viewer@example.test'));
     const stats = c.store.platformReport(c.offer.owner).total;
+    assert.deepEqual([stats.paidOrders,stats.tippedOrders,stats.income],[0,0,0]);
     assert.deepEqual([stats.rentals,stats.purchases,stats.netRevenue,stats.processingFees],[Number(kind==='rent'),Number(kind==='buy'),0,0]);
     assert.equal(c.intents.size,0);
     assert.equal(c.transfers.length,0);
@@ -1333,7 +1334,7 @@ test('one marketplace charge binds exclusive film tax, inclusive tip tax and net
   assert.deepEqual([settled.taxCents,settled.tipTaxCents,settled.chargedTotalCents,settled.stripeFeeCents],[44,4,589,47]);
   assert.equal(settled.transferId,null);
   assert.equal(c.transfers.length,1);
-  assert.equal(c.transfers[0].amount,445); // $4.99 minus $0.47 in card fees and $0.07 of the $0.08 Tax Basic fee.
+  assert.equal(c.transfers[0].amount,446); // $4.99 minus $0.46 in filmmaker card fees and $0.07 of the $0.08 Tax Basic fee.
   assert.equal(c.transfers[0].source_transaction,charge.id);
   await platformHook();
   assert.equal(c.transfers.length,1);
@@ -1400,7 +1401,7 @@ test('one paid program keeps its edition, filmmaker proceeds, title position and
   assert.deepEqual(paid.program.lineup.map(m => m.id), ids.slice(0, 2));
   store.recordTaxFees('acct_platform', [{chargeId:charge.id, feeCents:8, reference:'txn_taxbasic'}]);
   await checkout.retryFilmmakerTransfers();
-  assert.deepEqual(c.transfers.map(t => [t.destination,t.amount]), [[account,445]]);
+  assert.deepEqual(c.transfers.map(t => [t.destination,t.amount]), [[account,446]]);
   const editionB = await publish('Revised double feature', ids.slice(1), {rent:200,buy:800});
   assert.notEqual(editionB, editionA);
   const stale = await buy(editionA, viewerToken());
@@ -1596,7 +1597,7 @@ test('live marketplace purchase enforces mode on webhooks, Stripe records, grant
   c.store.recordTaxFees(order.platform,[{chargeId:charge.id,feeCents:8,reference:'txn_confirmed'}]);
   await c.checkout.retryFilmmakerTransfers();
   assert.equal(c.store.viewerOrderById(order.orderId).transferId,'tr_fixture');
-  assert.equal(c.transfers[0].amount,445);
+  assert.equal(c.transfers[0].amount,446);
   assert.equal(c.transfers[0].destination,c.offer.account);
 });
 
