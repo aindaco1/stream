@@ -19,7 +19,7 @@ export function streamSender(env) {
 // One direct, single-use link in either format. Keep the wordmark readable with images blocked.
 export function streamLinkEmail({ subject, message, action, link }) {
   const expiry = 'This private link works once and expires in 15 minutes.';
-  const footer = 'If you didn’t request this link, you can ignore this email.';
+  const footer = 'You can ignore this email if you didn\'t ask for a link.';
   const text = [subject, message, expiry, action + '\n' + link, footer].join('\n\n');
   const title = escapeHtml(subject);
   const html = `<!doctype html>

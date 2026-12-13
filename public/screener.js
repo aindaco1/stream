@@ -57,7 +57,7 @@ observeAudience(
 );
 function playbackUnavailable() {
   document.querySelector('[role=status]').textContent =
-    'Playback unavailable. Reopen the screening link to check access.';
+    'We couldn\'t play the video. Reopen your screening link to check access.';
 }
 video.addEventListener('error', playbackUnavailable);
 const playlist =
@@ -71,4 +71,4 @@ else if (window.Hls?.isSupported()) {
     if (event.fatal) playbackUnavailable();
   });
 } else
-  document.querySelector('[role=status]').textContent = 'Open this screening in a browser with HLS playback.';
+  document.querySelector('[role=status]').textContent = 'This browser can\'t play the video. Try opening your screening link in another browser.';

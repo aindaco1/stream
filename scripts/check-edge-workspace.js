@@ -86,6 +86,11 @@ try {
   mf = await start('edge', { STREAM_WORKSPACE_PHASE: 'signup' });
   const landing = await mf.dispatchFetch('https://streamyourfilm.com/', { redirect: 'manual' });
   assert.equal(landing.status, 200);
+  const publicPage = await landing.text();
+  assert.match(publicPage, /Rent your film/);
+  assert.match(publicPage, /href="\/admin\/sign-up">Sign up for free/);
+  assert.doesNotMatch(publicPage, /name="email"|data-sitekey=/);
+  assert.match(landing.headers.get('content-security-policy'), /media-src 'self'/);
   const site = 'https://streamyourfilm.com';
   const discovery = await mf.dispatchFetch(site + '/robots.txt');
   assert.match(await discovery.text(), /Sitemap: https:\/\/streamyourfilm\.com\/sitemap\.xml/);
@@ -109,11 +114,6 @@ try {
     assert.match(res.headers.get('cache-control'), /no-store/, path);
     assert.equal(await res.text(), '');
   }
-  const publicPage = await landing.text();
-  assert.match(publicPage, /Rent your film/);
-  assert.match(publicPage, /href="\/admin\/sign-up">Sign up for free/);
-  assert.doesNotMatch(publicPage, /name="email"|data-sitekey=/);
-  assert.match(landing.headers.get('content-security-policy'), /media-src 'self'/);
   // The mock asset binding, like production, ignores Range and returns the full file.
   const excerpt = 'https://streamyourfilm.com/market-street-excerpt.mp4';
   const probe = await mf.dispatchFetch(excerpt, {headers:{Range:'bytes=0-1'}});
@@ -272,7 +272,7 @@ try {
   assert.match(markup, /Untitled program/);
   assert.ok(markup.includes('src="https://watch.streamyourfilm.com/embed/' + id));
   assert.doesNotMatch(markup, /test-secret|test-bucket/);
-  for (const [section, expected] of [['price', /Leave a price blank/], ['screeners', /Create screening link/], ['analytics', /No reportable viewing activity/]]) {
+  for (const [section, expected] of [['price', /Leave a price blank/], ['screeners', /Create screening link/], ['analytics', /No viewing data to show with these filters/]]) {
     const tab = await get('/setup/dashboard?film=' + id + '&tab=' + section, cookie);
     assert.equal(tab.status, 200);
     assert.match(await tab.text(), expected);

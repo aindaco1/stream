@@ -138,7 +138,7 @@ export async function serveScreener({
               to: [email],
               subject: 'Your Stream screening code',
               text:
-                'Enter this code in the browser where you requested it. It expires in 15 minutes.\n\n' + code
+                'Go back to the screening in the same browser and enter this code. It expires in 15 minutes.\n\n' + code
             }
           });
           await response.body?.cancel();
@@ -146,7 +146,7 @@ export async function serveScreener({
         }
         return page(
           200,
-          '<p>If this address is invited, a verification code is on its way.</p>' +
+          '<p>If this address is invited, a verification code is on its way. Enter it here within 15 minutes.</p>' +
             form(
               'verify',
               '<label>Email code <input name="code" inputmode="numeric" maxlength="8" required autocomplete="one-time-code"></label>',
@@ -192,8 +192,8 @@ export async function serveScreener({
         '</h2><p>Expires ' +
         h(new Date(link.deadline).toUTCString()) +
         '. ' +
-        (state.remaining === null ? 'Unlimited screenings.' : state.remaining + ' screenings remaining.') +
-        ' You can resume an admitted screening for up to 24 hours before expiry.</p>' +
+        (state.remaining === null ? 'Unlimited screenings.' : state.remaining === 1 ? '1 screening remaining.' : state.remaining + ' screenings remaining.') +
+        ' Once you start, you can pick up where you left off in this browser for up to 24 hours, as long as the link still works.</p>' +
         (state.remaining === 0 ? '' : form('start', '', program ? 'Play program' : 'Play film'))
     );
   if (!state.session) return unavailable();

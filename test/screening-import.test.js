@@ -229,7 +229,7 @@ test('a private program link plays the saved lineup under one admission', async 
   const titleReport = await (await fetch(origin + '/setup/dashboard?tab=analytics&kind=screener&film=' + program.id +
     '&member=' + members[0].filmId, {headers:{Cookie:cookie}})).text();
   assert.match(titleReport, /<h4>Welcome<\/h4>/);
-  assert.match(titleReport, /No reportable viewing activity/);
+  assert.match(titleReport, /No viewing data to show with these filters/);
   assert.ok(store.restoreTitle(owner, members[1].filmId));
   if (process.env.STREAM_SCREENING_BROWSER === '1') {
     assert.equal((await submit({action:'create', label:'Updated lineup', days:3, limit:1, version:updated.version})).status, 303);
@@ -556,7 +556,7 @@ test('scheduled Cloudflare checks renew access, preserve a failed reading and re
     ? provider(url, options) : new Response(null, { status: 503 }));
   assert.equal(read('cf-usage').refresh, 'rotated-refresh');
   assert.deepEqual(read('cf-report'), first);
-  assert.match(await (await get('/setup/settings')).text(), /last check failed/);
+  assert.match(await (await get('/setup/settings')).text(), /This is the last report we received\. We'll try again in an hour/);
   time += hour - 1;
   assert.equal(store.dueReports().length, 0);
   time++;
@@ -793,8 +793,8 @@ test('OAuth callback, throttled library refresh and invalid payment prevent a tr
   const reviewPage = await get(new URL(review.headers.get('location'), origin));
   const reviewHtml = await reviewPage.text();
   assert.match(reviewHtml, /Import 1 video</);
-  assert.match(reviewHtml, /Import Vimeo’s streaming version of “Festival”/);
-  assert.match(reviewHtml, /Download sales require an original file/);
+  assert.match(reviewHtml, /Import the streaming copy of "Festival"/);
+  assert.match(reviewHtml, /To sell a download, you'll need the original file/);
   assert.equal(store.vimeoJobs(owner).length, 0, 'Reviewing the selection does not queue a transfer');
   await post({ action: 'all', batch });
   const { summary, selectionVersion } = store.vimeoList(owner, batch, '/users/456', 1);

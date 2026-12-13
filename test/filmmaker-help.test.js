@@ -55,7 +55,7 @@ test('the FAQ explains marketplace tax and separates sandbox testing from live o
   assert.match(faq, /tax on an optional tip is included in the tip amount/);
   assert.match(faq, /99¢ rental with a 10¢ tip came to \$1\.17/);
   assert.match(faq, /uses Stripe Tax with a viewing address/);
-  assert.match(faq, /the viewer’s billing address/);
+  assert.match(faq, /the viewer's billing address/);
   assert.match(faq, /finish verification/);
   assert.match(faq, /picture-in-picture button on the video/);
   assert.match(faq, /test charge can show zero tax/);
@@ -74,8 +74,12 @@ test('public feature links land on the corresponding FAQ sections and explain ac
   }
   for (const fact of ['without publishing', 'verified recipients', '24 hours', 'Select All', 'separate free allowances'])
     assert.ok(faq.includes(fact), fact);
+  assert.match(faq, /The storage-only estimate leaves out requests/);
+  assert.match(faq, /A private link lets people watch without paying/);
   const policy = privacyPage();
-  for (const fact of ['invited addresses','link-specific cookie','transfer status','verified recipients','Disconnect reporting'])
+  for (const fact of ['invited addresses', 'link-specific cookie', 'transfer status', 'Disconnect reporting',
+    'After seven days', 'at least ten verified recipients', 'We count days in UTC', 'up to 24 hours', 'expire after 15 minutes',
+    'read-only access', 'We encrypt the reporting credentials', 'We never train AI on your films'])
     assert.ok(policy.includes(fact),fact);
   assert.doesNotMatch(privacyPage({viewer:true}), /rel="canonical"/);
 });

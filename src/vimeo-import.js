@@ -21,7 +21,7 @@ async function request(url, init, fetchImpl) {
       throw fail('Vimeo asked Stream to wait before retrying.', 429, Math.max(60000, retry * 1000));
     }
     throw fail(
-      response.status === 401 ? 'Reconnect your Vimeo account.' : 'Vimeo could not supply this selection.',
+      response.status === 401 ? 'Reconnect your Vimeo account.' : 'We couldn\'t get the selected videos from Vimeo.',
       response.status
     );
   }
@@ -109,7 +109,7 @@ export async function vimeoPage(connection, page, fetchImpl = fetch) {
     fetchImpl
   );
   if (!Array.isArray(result.data) || (result.paging?.next && (!result.data.length || page >= 1000)))
-    throw fail('Vimeo returned an incomplete library.');
+    throw fail('We couldn\'t load your whole Vimeo library. Refresh the page to try again.');
   return {
     items: result.data.map((video) => info(video, connection.account)?.item).filter(Boolean),
     more: Boolean(result.paging?.next)
@@ -149,13 +149,13 @@ async function rangeBytes(link, start, end, size, fetchImpl) {
       !(r.status === 200 && start === 0 && end === size - 1)
     ) {
       await r.body?.cancel();
-      throw fail('Vimeo could not supply the requested file range. Retry the import.');
+      throw fail('We couldn\'t get part of the video from Vimeo. Retry the import.');
     }
     const bytes = await readBoundedBytes(r, end - start + 1);
-    if (bytes.length !== end - start + 1) throw fail('Incomplete file range. Retry the import.');
+    if (bytes.length !== end - start + 1) throw fail('Only part of the video arrived. Retry the import.');
     return bytes;
   }
-  throw fail('Vimeo could not resolve the file download.');
+  throw fail('We couldn\'t get a download link from Vimeo.');
 }
 export function vimeoRunner(
   store,
@@ -287,7 +287,7 @@ export function vimeoRunner(
         done,
         error.vimeo
           ? error.message
-          : 'The transfer or media check did not finish. Check the source and storage, then retry.',
+          : 'We couldn\'t finish copying or checking the video. Check the file on Vimeo and your storage connection, then retry.',
         retry ? error.wait || 60000 : 0
       );
     }

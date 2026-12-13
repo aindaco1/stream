@@ -6,7 +6,7 @@ export function subtitleAnchor(filmId, programId) {
 }
 
 export function subtitleHeading(id) {
-  return `<h3 data-help-id="srt-help-${h(id)}" data-field-help="Upload one UTF-8 SRT file per track, up to 512 KiB each. Use the arrows to set the order in the player. Save subtitles to apply changes everywhere this film appears.">SRT subtitles</h3>`;
+  return `<h3 data-help-id="srt-help-${h(id)}" data-field-help="Add one UTF-8 SRT file per track, up to 512 KiB each. Use the arrows to put tracks in order. When you save, your changes also apply to programs that include this cut.">SRT subtitles</h3>`;
 }
 
 export function subtitleEditor(film, csrf, tracks = [], programId, memberTitle) {

@@ -179,7 +179,7 @@ async function checkSignup(page, origin) {
     await page.goto(origin + '/admin/sign-in');
     await page.getByLabel('Email address').fill(address);
     await page.getByRole('button',{name:'Email me a sign-in link'}).click();
-    await page.getByRole('status').filter({hasText:/sign-in link will arrive/}).waitFor();
+    await page.getByRole('status').filter({hasText:/If this email is linked to an account, we'll send you a sign-in link/}).waitFor();
     const link = await openEmail(address);
     await page.waitForURL(origin + dashboard);
     return link;
@@ -258,7 +258,7 @@ async function checkSignup(page, origin) {
   await page.getByText('Signed in as ' + email).waitFor();
   await page.getByRole('button',{name:'Sign out',exact:true}).click();
   await page.goto(usedLink, {waitUntil:'commit'});
-  await page.getByRole('alert').filter({hasText:'Request a fresh email link'}).waitFor();
+  await page.getByRole('alert').filter({hasText:'Ask for a new one below'}).waitFor();
   await page.getByLabel('Email address').waitFor();
 
   const operator = 'operator@example.test';
@@ -1475,7 +1475,7 @@ try {
         ]);
         await panel.getByLabel('Reporting token').fill('unverified-token');
         await panel.getByRole('button', { name: 'Verify and connect' }).click();
-        await panel.getByText(/couldn’t verify billing access/).waitFor();
+        await panel.getByText(/couldn't verify billing access/).waitFor();
         assert.equal(await panel.getByLabel('Reporting token').inputValue(), '');
         await panel.getByLabel('Reporting token').fill('sample-billing');
         await panel.getByRole('button', { name: 'Verify and connect' }).click();

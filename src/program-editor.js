@@ -80,7 +80,7 @@ export function renderProgramEditor(program, films, csrf, tracks = new Map()) {
   const fields = `<form method="post" action="/setup/program/${id}" id="info-${id}" class="program-editor" data-poster-form${matchesPublished(program, byId, previewSource) ? ' data-current' : ''}>
       ${hidden('csrf', csrf)}${hidden('version', program.version)}
       <div class="field-pair"><label>Program title<input name="title" maxlength="160" value="${esc(program.title)}"></label>
-      <label>Curated by <small>(optional)</small><input name="curator" maxlength="160" value="${esc(program.curator)}" placeholder="Curator’s name or names"></label></div>
+      <label>Curated by <small>(optional)</small><input name="curator" maxlength="160" value="${esc(program.curator)}" placeholder="Curator\'s name or names"></label></div>
       <fieldset class="program-lineup"><legend>Screening order</legend><div class="field-stack">
         ${extraSlot('opening', 'Opening')}
         <div class="program-films"><div class="section-head"><strong>Films</strong>
@@ -94,7 +94,7 @@ export function renderProgramEditor(program, films, csrf, tracks = new Map()) {
       <div class="field-pair"><label>Preview video<select name="previewFilmId">${options(films, program.previewFilmId, 'First film in the lineup')}</select></label>
       <label>Free preview (seconds)<input type="number" name="previewSeconds" min="0" max="${maxPreview}" required value="${savedPreviewSeconds(program.previewSeconds, previewSource?.duration)}"></label></div>
       <label class="rights-choice"><input type="checkbox" name="rightsAccepted" value="yes"${program.rights ? ' checked' : ''}><span>${esc(programRights)}</span></label>
-      ${program.published ? '<p class="hint">Draft edits stay private until you publish changes.</p>' : ''}
+      ${program.published ? '<p class="hint">Viewers still see the published version until you choose Publish changes.</p>' : ''}
       <div class="film-actions"><button name="action" value="save">Save draft</button></div>
     </form>
     ${program.bucket ? thumbnailEditor({ ...program, uploads: program.bucket.uploads }, csrf) :

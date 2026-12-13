@@ -78,6 +78,7 @@ test('recovery emails contain a single-use fragment and only go to an eligible t
   const link = new URL(calls[0].payload.text.match(/https:\S+/)[0]);
   const {html, text} = calls[0].payload;
   assert.ok(text.includes(titledOffer.title));
+  for (const body of [text, html]) assert.match(body, /works once and expires in 15 minutes/);
   assert.match(html, /Reel &lt;Two&gt; &amp; Friends/);
   assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]), [link.href]);
   assert.doesNotMatch(html, /<img\b|<script\b|<form\b/i);

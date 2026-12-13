@@ -55,8 +55,8 @@ export function libraryView({ rows, total, summary, selectionVersion }, { activi
     <form id="vimeo-picker" method="post" action="${path}">${hidden('csrf',csrf)}${hidden('action','page')}${hidden('page',pageNo)}${hidden('batch',batch)}
       <div class="selection-summary"${summary.eligibleCount ? '' : ' hidden'}><output>${videos(summary.count)} selected · ${size(summary.bytes)}</output><button name="navigate" value="review">Review selection</button></div>
     </form>
-    <p data-library-error role="alert" hidden>Library changed or could not be saved. <a href="${path}">Reopen library</a></p>
-    <div data-library-rows>${rows.length ? libraryRows(rows, form) : '<p class="hint">No videos in this library.</p>'}</div>
+    <p data-library-error role="alert" hidden>We couldn\'t save your selection. Reopen the library and check which films are selected. <a href="${path}">Reopen library</a></p>
+    <div data-library-rows>${rows.length ? libraryRows(rows, form) : '<p class="hint">This Vimeo library is empty.</p>'}</div>
     <div class="inline-actions">${pageNo > 1 ? '<button form="vimeo-picker" name="navigate" value="previous" class="text-action">Previous videos</button>' : ''}
       ${pageNo * 50 < total ? '<button form="vimeo-picker" name="navigate" value="next" class="text-action" data-more>More videos</button>' : ''}</div>
     ${earlier.length || earlierPage > 1 ? `<section class="section-stack"><h3>Earlier imports</h3>${earlier.slice(0,50).map(job =>

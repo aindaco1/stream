@@ -276,7 +276,7 @@ for (const form of document.querySelectorAll('.subtitle-editor form')) {
   document.addEventListener('subtitlessaved', ({detail}) => {
     if (detail.endpoint !== endpoint) return;
     if (detail.source !== form && changed()) {
-      status.textContent = 'Subtitles changed in another editor. Reload to review the saved tracks.';
+      status.textContent = 'Someone saved changes to these subtitles. Reload the page to see the latest tracks.';
       return;
     }
     Array.from(list.children).forEach(removeRow);
@@ -298,7 +298,7 @@ for (const form of document.querySelectorAll('.subtitle-editor form')) {
       const {tracks} = await response.json();
       document.dispatchEvent(new CustomEvent('subtitlessaved', {detail:{endpoint, tracks, source:form}}));
     } catch (error) {
-      status.textContent = error instanceof SyntaxError ? 'Subtitles could not be saved. Check your connection and try again.' : error.message;
+      status.textContent = error instanceof SyntaxError ? 'We couldn\'t save your subtitles. Check your connection and try again.' : error.message;
     } finally {
       form.inert = false;
       form.querySelector('[type=submit]').focus({preventScroll:true});

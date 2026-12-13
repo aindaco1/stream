@@ -138,7 +138,7 @@ function mountUpload(form) {
   function report() {
     if (!current || current.complete) return;
     cancel.hidden = false;
-    status.textContent = 'An upload is unfinished. Retry with the selected video, or discard the unfinished upload.';
+    status.textContent = 'This upload didn\'t finish. Try again with the same video or discard the upload.';
   }
   const initial = request('status').then(saved => { current = saved; report(); }).catch(e => { status.textContent = e.message; });
   cancel.addEventListener('click', async () => {

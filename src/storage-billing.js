@@ -237,12 +237,12 @@ const reportingMessages = {
   cancelled: 'You cancelled the connection. Your storage settings are unchanged.',
   expired: 'This approval link is no longer valid. Start again from Storage.',
   unavailable: 'Cloudflare reporting is unavailable. Try again later. Your storage connection is unchanged.',
-  account: 'Stream couldn’t read usage for this bucket. Choose the Cloudflare account that owns it and approve read access.',
-  renew: 'Stream couldn’t refresh usage. Try again or reconnect with Cloudflare.',
-  invalid: 'Stream couldn’t verify billing access. Check the account and Billing Read permission, then try again.',
-  incomplete: 'This token is missing access your previous connection had. Check the permissions below. Your previous connection is still active.',
+  account: 'Stream couldn\'t read usage for this bucket. Choose the Cloudflare account that owns it and approve read access.',
+  renew: 'Stream couldn\'t refresh usage. Try again or reconnect with Cloudflare.',
+  invalid: 'Stream couldn\'t verify billing access. Check the account and Billing Read permission, then try again.',
+  incomplete: 'This token has fewer permissions than your current one. Check the permissions below. Your current connection still works.',
   busy: 'A reporting check is already in progress. Reload Storage in a moment.',
-  revoke: 'Stream removed reporting locally. Review your authorized applications in Cloudflare to finish revoking access.'
+  revoke: 'Reporting is off in Stream. Remove Stream from your authorized apps in Cloudflare to finish disconnecting.'
 };
 
 const reportingGuide = '/setup/settings?reporting=token#reporting';
@@ -257,7 +257,7 @@ function reportingTokenGuide(r2, oauth, csrf) {
   const skip = ['setup', 'billing'].includes(r2.reportingStep);
   return `<div class="reporting-guide section-stack">
     <header class="section-heading"><h4>${oauth ? 'Add billing details' : 'Set up automatic reporting'}</h4>
-      <p>${oauth ? 'Storage usage is connected. Add payment status, allowances and charges with one read-only token.' :
+      <p>${oauth ? 'Storage usage is connected. To see payment status, allowances and charges, add a read-only token.' :
         'See storage usage, payment status and estimated costs. Stream checks Cloudflare every six hours.'}</p></header>
     <ol>
       <li><a href="${h(template)}" target="_blank" rel="noopener noreferrer">Create a reporting token in Cloudflare</a>.
@@ -269,7 +269,7 @@ function reportingTokenGuide(r2, oauth, csrf) {
     <form method="post" action="/setup/r2/billing">
       ${hidden('csrf', csrf)}${hidden('account', r2.accountId)}
       <label>Reporting token<input type="password" name="token" autocomplete="off" minlength="8" maxlength="256" required aria-describedby="reporting-help"></label>
-      <p id="reporting-help" class="hint">Stream verifies and encrypts this token. Keep your R2 upload key separate.</p>
+      <p id="reporting-help" class="hint">We check this token and encrypt it before saving it. Your R2 upload key is separate.</p>
       <div class="film-actions"><button name="action" value="refresh">Verify and connect</button>
         <a href="/setup/settings#storage">${skip ? 'Skip for now' : 'Cancel'}</a></div>
     </form>
@@ -291,7 +291,7 @@ function reportingControls(r2, report, csrf) {
   if (!report) {
     const skip = setup ? '<a href="/setup/settings#storage">Skip for now</a>' : '';
     return `${feedback}<div class="section-stack"><header class="section-heading"><h4>Automatic reporting</h4>
-      <p>Track R2 storage and estimated costs. Stream checks Cloudflare every six hours. You can disconnect at any time.</p></header>
+      <p>See how much storage you use and what it might cost. Stream checks Cloudflare every six hours. You can disconnect at any time.</p></header>
       ${r2.reportingAvailable ? `<p>Approve read-only storage and analytics access for <strong>${h(r2.bucket)}</strong> in Cloudflare. You can add billing details in the next step.</p>
         ${form(`<div class="film-actions"><button name="action" value="connect">Connect with Cloudflare</button>${skip}</div>`)}
         <p class="hint">Already have a reporting token? <a href="${reportingGuide}">Use a token instead</a></p>` :
@@ -307,7 +307,7 @@ function reportingControls(r2, report, csrf) {
   const connect = r2.reportingAvailable && (missing.length || r2.reportingFailed || ['renew', 'account', 'unavailable'].includes(step));
   const billing = report.billingAccess !== false;
   return `${feedback}<section class="reporting-settings section-stack">
-    ${r2.reportingFailed ? '<p class="feedback" role="status">The last check failed. Showing the last successful report. Stream will retry in an hour.</p>' : ''}
+    ${r2.reportingFailed ? '<p class="feedback" role="status">We couldn\'t get an update. This is the last report we received. We\'ll try again in an hour.</p>' : ''}
     ${!billing ? '<p class="hint">Add billing details to see payment status, allowances and charges.</p>' :
       missing.length ? `<p class="hint">Some usage data is unavailable. Check ${missing.join(' and ')} in Cloudflare.</p>` : ''}
     <div class="section-head"><header class="section-heading"><h3>Automatic reporting</h3>
@@ -328,9 +328,9 @@ export function storageSize(bytes) {
 
 function accountUsage(report) {
   const meters = [
-    { name: 'Storage this period', shortName: 'Storage', used: report.storageUsed, limit: 10, unit: 'GB-month', hint: 'Standard storage adds up over the billing period. Keeping 10 GB for a full month uses 10 GB-month.' },
-    { name: 'Class A requests', used: report.classA, limit: 1e6, unit: 'requests', hint: 'Includes writing files and listing objects in your buckets.' },
-    { name: 'Class B requests', used: report.classB, limit: 1e7, unit: 'requests', hint: 'Includes reading files, such as when someone watches a film.' }
+    { name: 'Storage this period', shortName: 'Storage', used: report.storageUsed, limit: 10, unit: 'GB-month', hint: 'Keeping 10 GB for a full month uses 10 GB-month. Keeping it for half the month uses 5 GB-month.' },
+    { name: 'Class A requests', used: report.classA, limit: 1e6, unit: 'requests', hint: 'Uploading a film or listing the files in a bucket uses Class A requests.' },
+    { name: 'Class B requests', used: report.classB, limit: 1e7, unit: 'requests', hint: 'Watching a film can take several reads. Each read counts as a Class B request.' }
   ];
   function meter({ name, used, limit, unit, hint }) {
     const label = `<strong data-field-help="${h(hint)}">${name}</strong>`;
@@ -371,7 +371,7 @@ function monthlyCosts(report, manage) {
       <div><dt>Reported so far</dt><dd>${Number.isFinite(report.cost) ? usd.format(report.cost) : 'Unavailable'}</dd></div>
       <div><dt>Storage only (full month)</dt><dd>${h(storageEstimate(report))}</dd></div>
     </dl>
-    <p class="hint">Estimates use current storage across all buckets and public Standard rates before tax. The projection also includes requests at the current rate.</p>
+    <p class="hint">We use your current storage across all buckets and public Standard rates before tax. The projection includes requests at the current rate. You can go over the free request allowance even if you store less than 10 GB.</p>
     <div class="payment-details"><p${attention ? ' class="feedback error" role="status"' : ''}>${payment}</p>${manage}</div>
   </section>`;
 }
@@ -379,7 +379,7 @@ function monthlyCosts(report, manage) {
 export function billingPanel(r2, report, csrf) {
   if (!r2?.accountId)
     return '<p><a href="https://dash.cloudflare.com/?to=/:account/r2/overview">Activate R2 in Cloudflare</a> and add a primary payment method. The included storage covers 10 GB kept for a full month. Requests have a separate allowance.</p>' +
-      '<p class="hint">After you connect a private bucket, Stream will guide you through optional automatic usage and billing reports.</p>';
+      '<p class="hint">Once you connect a private bucket, you can turn on automatic usage and billing reports.</p>';
   const manage = `<a href="https://dash.cloudflare.com/${h(r2.accountId)}/billing">Manage payment and budget alerts<span aria-hidden="true"> ↗</span></a>`;
   const controls = reportingControls(r2, report, csrf);
   const full = report && report.billingAccess !== false;

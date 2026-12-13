@@ -57,7 +57,7 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 
 
 export function screeningIssue(store, owner, program) {
   if (!program.title || !program.rights || program.members.filter(m => m.role === 'film').length < 2)
-    return 'Save a program title, at least two films and your distribution rights before creating a link.';
+    return 'Give the program a title, choose at least two films and confirm your rights. Save the draft, then create a link.';
   if (store.archivedMember(owner, program.members))
     return 'Restore or remove archived films before creating a link.';
 }
@@ -93,7 +93,7 @@ export function screeningManager(store, owner, film, csrf, viewer) {
   if (film.archived) return existing || '<p class="hint">No screening links. Restore this title to create one.</p>';
   const issue = program && screeningIssue(store, owner, film);
   const create = `<section class="screen-create"><header class="section-heading"><h3>Create screening link</h3>
-    <p class="hint">Anyone you admit can watch the full ${program ? 'saved lineup' : 'film'} for free.</p>
+    <p class="hint">Viewers can watch the full ${program ? 'saved lineup' : 'film'} for free. Send the link yourself and share any password separately.</p>
     ${issue ? `<p class="hint">${issue} <a href="${h(detailsUrl(film.id))}">Edit details</a></p>` : ''}</header>
     ${form(`${program ? hidden('version', film.version) : ''}<div class="field-pair"><label>Link name<input name="label" required maxlength="100" placeholder="Festival jury"></label>
       <label>Password (optional)<input type="password" autocomplete="new-password" name="password" maxlength="200"></label></div>

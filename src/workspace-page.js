@@ -4,11 +4,11 @@ import { escapeHtml } from './film-embed.js';
 import { hidden } from './offer-fields.js';
 
 const publicDescriptions = new Map([
-  ['Rent and sell independent films on your own site', 'Share private screenings, track your audience and sell rentals and downloads on your own site with no Stream subscription or commission.'],
-  ['Sign up', 'Reach viewers on the open web. Set your prices, keep your rights and sell rentals or downloads directly from your film player.'],
+  ['Rent and sell independent films on your own site', 'Send a private cut or rent and sell your film on your own site. See how much people watch. Stream takes no commission and charges no subscription fee.'],
+  ['Sign up', 'Share a cut privately or rent and sell your film on your own site. You set the price and keep the rights.'],
   ['Sign in', 'Sign in to Stream with a private email link.'],
   ['Screening room', 'Preview films and programs and rent or buy directly in the player.'],
-  ['FAQ', 'Learn how to put a film on your website, create a program, connect storage and payments, and understand fees and viewer access.'],
+  ['FAQ', 'How do I put a film on my site? What does it cost? How do I get paid? Find answers about screenings, programs, storage and sales.'],
   ['Privacy policy', 'How Stream uses information when you watch, rent, buy or release a film, and how to reach us about your data.'],
   ['Filmmaker agreement', 'Read the Stream pilot terms for filmmakers, including film ownership, permissions, storage and viewer access.']
 ]);

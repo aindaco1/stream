@@ -293,16 +293,16 @@ function retentionChart(r, duration, scene) {
 function viewingReport(r, duration, scene, showAdmissions) {
   return `${r.starts || r.failed || r.stalls || r.seconds || r.visits || r.admissions ? `<dl class="metric-strip">
       ${viewingMetrics(r)}
-      ${showAdmissions ? metric('New-browser link visits', r.visits) + metric('Admitted screenings', r.admissions) : ''}</dl>
+      ${showAdmissions ? metric('Link visits from new browsers', r.visits) + metric('Screenings granted', r.admissions) : ''}</dl>
       <section class="playback-quality"><h4>Playback quality</h4><dl class="fact-grid">${metric('Reported failures', r.failed)}${metric('Buffering events', r.stalls)}${metric('Average startup', r.starts ? (r.startup / 1000 / r.starts).toFixed(1) + ' sec' : '—')}</dl></section>` :
-      '<p class="empty-panel">No reportable viewing activity for this selection.</p>'}
+      '<p class="empty-panel">No viewing data to show with these filters.</p>'}
     ${retentionChart(r, duration, scene)}`;
 }
 
 export function audiencePage(store, owner, film, params) {
   const {kind, days, form} = reportFilters(film.id, params, 'screener');
   const revisions = [...new Set([film.revision, ...store.audienceRevisions(owner, film.id)].filter(Boolean))];
-  if (!revisions.length) return '<section class="section-stack"><h3>Audience</h3><p class="empty-panel">No film revision is available for audience reporting.</p></section>';
+  if (!revisions.length) return '<section class="section-stack"><h3>Audience</h3><p class="empty-panel">There\'s no cut of this film to report on yet.</p></section>';
   const revision = revisions.includes(params.get('revision')) ? params.get('revision') : revisions[0];
   const r = store.audienceReport(owner, film.id, revision, kind, days);
   const cuts = revisions.map(rev => [rev, rev === film.revision ? 'Current cut' : rev.slice(0,12)]);
@@ -314,7 +314,7 @@ export function audiencePage(store, owner, film, params) {
       : 15 * (1 + Math.max(-1, ...Object.keys(r.bins).map(Number)));
   return `<section class="section-stack audience-report">
     ${form('Film revision', cuts, revision)}
-    ${kind === 'screener' ? '<p class="hint">Private results include completed UTC days with at least ten verified recipients for this cut.</p>' : ''}
+    ${kind === 'screener' ? '<p class="hint">We show results after each day ends in UTC, and only if this cut had at least ten verified recipients that day.</p>' : ''}
     ${viewingReport(r, duration, revision === film.revision ? film : null, kind === 'screener')}
   </section>`;
 }
@@ -362,7 +362,7 @@ export function programAudiencePage(store, owner, program, params) {
     return [v.revision, label];
   });
   let results;
-  if (!edition) results = `<p class="empty-panel">${privateReport ? 'Create a screening link to measure viewing for a saved lineup.' : 'Publish an edition to measure public viewing.'}</p>`;
+  if (!edition) results = `<p class="empty-panel">${privateReport ? 'Create a screening link to see how people watch this lineup.' : 'Publish the program to see how people watch it.'}</p>`;
   else if (selected) {
     const report = reportFor(selected);
     const film = store.film(owner, selected.id);
@@ -379,7 +379,7 @@ export function programAudiencePage(store, owner, program, params) {
     const screenings = privateReport ? null : store.programStarts(owner,program.id,revision,kind,days);
     const heading = kind === 'preview' ? 'Preview' : rows.some(row => row.count) ? 'Most watched' : 'Viewing by title';
     results = `<div class="section-head">
-      <h4 data-field-help="Titles are ranked by measured starts. A screening can include several titles. Average watch time is per start. The last column shows the count and share of starts that reached 90% of the running time. Select a title to see retention and playback quality.">${heading}</h4>
+      <h4 data-field-help="We rank films by how often people started them. One screening can include several films. We average watch time per start. The last column shows how many plays reached 90% of the film and what share that is. Select a film to see retention and playback quality.">${heading}</h4>
       ${screenings !== null ? `<span class="hint">${number.format(screenings)} program ${screenings === 1 ? 'screening' : 'screenings'}</span>` : ''}
     </div>${titleRanking(rows, reportUrl)}`;
   }
@@ -392,7 +392,7 @@ export function programAudiencePage(store, owner, program, params) {
       const zip = downloads.get('') || 0;
       results += `<section class="section-stack download-report">
         <div class="section-head">
-          <h4 data-field-help="Counts full files served to buyers, including repeat downloads. Partial transfers are excluded. A program ZIP counts once and adds nothing to individual titles.">Downloads</h4>
+          <h4 data-field-help="We count each time we send the whole file to a buyer, including repeat downloads. A ZIP counts once for the program. It doesn\'t add a download to each film.">Downloads</h4>
           <span class="hint">Purchases · ${privateReport ? 'Latest edition' : 'Selected edition'} · Last ${days} days</span>
         </div>
         ${rows.some(row => row.count) ? titleRanking(rows, member => reportUrl(member, 'buy', paidRev))
@@ -401,5 +401,5 @@ export function programAudiencePage(store, owner, program, params) {
       </section>`;
     }
   }
-  return `<section class="section-stack audience-report">${form(privateReport ? 'Saved lineup' : 'Published edition', lineups, revision, selected)}${privateReport && edition ? '<p class="hint">Private results include completed UTC days with at least ten verified recipients per title. A dash indicates no reportable data.</p>' : ''}${results}</section>`;
+  return `<section class="section-stack audience-report">${form(privateReport ? 'Saved lineup' : 'Published edition', lineups, revision, selected)}${privateReport && edition ? '<p class="hint">We show results after each day ends in UTC. Each title needs at least ten verified recipients that day. A dash means there\'s no data we can show.</p>' : ''}${results}</section>`;
 }

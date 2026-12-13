@@ -104,7 +104,7 @@ export async function vimeoWorkspace({
       if (part) return reject(409, 'Vimeo was disconnected.');
       return page(navigation + `<section class="import-card"><h2>Connect your Vimeo account</h2>
         ${configured ? '<p>Choose the Vimeo account that owns the videos you want to import.</p>' + form('connect', '<button>Connect Vimeo</button>')
-          : '<p>Vimeo import isn’t enabled on this server. <a href="/setup/dashboard/new">Upload your original</a>.</p>'}</section>`);
+          : '<p>Vimeo import isn\'t available here yet. <a href="/setup/dashboard/new">Upload your original</a> directly.</p>'}</section>`);
     }
     if (data.action === 'cancel' || data.action === 'retry') {
       store.vimeoControl(owner, data.job, data.action);
@@ -132,7 +132,7 @@ export async function vimeoWorkspace({
       return page(navigation + `<section class="import-card"><h2>${h(accountName)}</h2>
         <dl class="fact-grid"><div><dt>Email address</dt><dd>${h(profile.email || (unavailable ? 'Unavailable' : 'Vimeo has not shared an email address'))}</dd></div>
         <div><dt>Vimeo account ID</dt><dd>${h(connected.account.slice(7))}</dd></div></dl>
-        ${unavailable ? '<p class="hint">Vimeo could not refresh the account details.</p>' : ''}
+        ${unavailable ? '<p class="hint">We couldn\'t get the latest account details from Vimeo.</p>' : ''}
         <div class="inline-actions">${!profile.email && configured ? form('connect', '<button class="secondary">Authorize email access</button>') : ''}
         ${form('disconnect', '<button class="secondary">Disconnect</button>')}</div></section>`);
     }
@@ -147,7 +147,7 @@ export async function vimeoWorkspace({
     if (index?.status !== 'ready') {
       if (part || post) return reject(409, 'Your library changed. Reopen it to continue.');
       return page(navigation + (index?.status === 'loading'
-        ? '<section class="import-card" data-index-loading><h2><span class="import-spinner" aria-hidden="true"></span> Loading library</h2><p role="status">Reading your videos from Vimeo.</p></section>'
+        ? '<section class="import-card" data-index-loading><h2><span class="import-spinner" aria-hidden="true"></span> Loading library</h2><p role="status">Getting the list of videos from Vimeo.</p></section>'
         : '<section class="import-card" data-index-error><h2>Library unavailable</h2><p>Reload this page to try again.</p></section>'));
     }
     const batch = index.batch;
@@ -222,12 +222,12 @@ export async function vimeoWorkspace({
     const estimate = periodEstimate(billing, summary.bytes, now);
     const beforeImport = estimate && periodEstimate(billing, 0, now);
     const fact = (label, value, note) => `<div><dt>${label}</dt><dd>${h(value)}${note ? `<br><small class="hint">${h(note)}</small>` : ''}</dd></div>`;
-    const preview = `<header class="section-heading"><h2>Review import</h2><p class="hint">Imported films appear privately in your Stream dashboard.</p></header>
+    const preview = `<header class="section-heading"><h2>Review import</h2><p class="hint">Each film starts out private. You can find it on your Dashboard.</p></header>
       <dl class="metric-strip">${fact('Videos selected', summary.count)}${fact('Additional storage', size(summary.bytes))}${fact('Destination bucket', bucket?.bucket || 'Choose a bucket')}</dl>
       ${bucket ? `<dl class="fact-grid">${Number.isFinite(billing?.bytes) ? fact('Current full-month storage', storageEstimate(billing)) : ''}
         ${fact(Number.isFinite(billing?.bytes) ? 'Full-month storage after import' : 'Monthly cost of added storage', storageEstimate(billing, summary.bytes))}
         ${estimate ? fact('Estimated R2 account cost this billing period', estimate, beforeImport === estimate ? 'Same estimate before and after import' : `${beforeImport} before import`) : ''}</dl>
-        <p class="hint">Full-month estimates cover storage alone. ${estimate ? 'The billing-period estimate includes storage across all your R2 Standard buckets, the selected files for the rest of the period, and requests to read and write files at their recent rate. ' : ''}Estimates are before tax. <a href="/setup/settings#storage">Review storage and billing</a></p>` : ''}
+        <p class="hint">The monthly figures cover storage only. ${estimate ? 'For this billing period, we count all your R2 Standard buckets and add the selected files for the rest of the period. We assume requests to read and write files continue at the same rate. ' : ''}Estimates are before tax. <a href="/setup/settings#storage">Review storage and billing</a></p>` : ''}
       ${!bucket?.uploads ? '<p class="feedback">Enable uploads in <a href="/setup/settings#storage">Storage settings</a> to import these films.</p>' : ''}`;
     const confirm =
       bucket?.uploads && summary.count
@@ -240,16 +240,16 @@ export async function vimeoWorkspace({
               hidden('bytes', summary.bytes) +
               (!billing?.custom &&
               (!billing?.checked || billing.payment === 'unknown' || billing.checked < Date.now() - 86400000)
-                ? '<p>Stream has no recent billing confirmation. <a href="https://dash.cloudflare.com/' +
+                ? '<p>We haven\'t been able to confirm your payment method recently. <a href="https://dash.cloudflare.com/' +
                   h(bucket.accountId) +
                   '/billing" target="_blank" rel="noreferrer">Review payment method at Cloudflare</a></p><label><input type="checkbox" name="billing" value="reviewed" required> I reviewed my Cloudflare payment method and accept usage charges.</label>'
                 : '') +
               '<label><input type="checkbox" name="rights" value="yes" required> I have distribution rights for the selected videos.</label>' +
               (summary.copies
                 ? `<label><input type="checkbox" name="renditions" value="yes" required aria-describedby="vimeo-streaming-terms"> ${summary.copies === 1
-                    ? `Import Vimeo’s streaming version of “${h(summary.copyTitle)}”`
-                    : `Import ${summary.copies} films using Vimeo’s streaming versions`}</label>
-                  <p class="hint" id="vimeo-streaming-terms">${summary.copies === 1 ? 'Vimeo hasn’t provided the original file for this film.' : 'Vimeo hasn’t provided the original files for these films.'} Streaming versions support rentals and private screenings. Download sales require an original file.</p>`
+                    ? `Import the streaming copy of "${h(summary.copyTitle)}"`
+                    : `Import ${summary.copies} films using streaming copies from Vimeo`}</label>
+                  <p class="hint" id="vimeo-streaming-terms">${summary.copies === 1 ? 'Vimeo didn\'t send the original file for this film.' : 'Vimeo didn\'t send the original files for these films.'} You can rent out a streaming copy or send a private screening link. To sell a download, you\'ll need the original file.</p>`
                 : '') +
               '<button>Import ' +
               videos(summary.count) +

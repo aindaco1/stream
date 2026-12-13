@@ -117,7 +117,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
     attempts.active = returned.kind;
     write('sessionStorage', slot, JSON.stringify(attempts));
   }
-  if (returnId && !token) status.textContent = 'Return to the original film player and select Check payment after bank verification.';
+  if (returnId && !token) status.textContent = 'Once your bank confirms, go back to the original player and choose Check payment.';
   let unlocked;
   let generation = 0;
   let instance;
@@ -181,7 +181,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
     if (salesTerritory === 'US-NM') {
       byId('view-elsewhere').hidden = true;
       locationForm.querySelector('fieldset').hidden = true;
-      nmFields.querySelector('p').textContent = 'This pilot is open in New Mexico. Enter the address where you’ll watch.';
+      nmFields.querySelector('p').textContent = 'This pilot is open in New Mexico. Enter the address where you\'ll watch.';
     }
     if (retry || salesTerritory === 'US-NM') byId('view-in-nm').click();
     else byId('view-in-nm').focus();
@@ -291,7 +291,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
     } catch {
       if (attempt === token) {
         check.hidden = false;
-        status.textContent = 'Payment status is unavailable. Select Check payment to try again.';
+        status.textContent = 'We couldn\'t confirm your payment. Choose Check payment to try again.';
       }
     } finally {
       if (checking === attempt) {
@@ -444,7 +444,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
       } else {
         showOffer();
         byId(kind).focus();
-        status.textContent = 'Checkout could not open. Select your offer to try again or check an earlier payment.';
+        status.textContent = 'Checkout could not open. If you already tried to pay, choose Check payment. Otherwise, select the offer again.';
       }
     }
   }
@@ -517,8 +517,8 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
     button.disabled = true;
     try {
       await postToken(film, 'restore', byId('restore-email').value);
-      byId('restore-feedback').textContent = 'If this email has access, a private link will arrive shortly. It is valid for 15 minutes.';
-    } catch { byId('restore-feedback').textContent = 'Could not request a link. Please try again.'; }
+      byId('restore-feedback').textContent = 'If this email has access, we\'ll send you a private link. You can use it once within 15 minutes.';
+    } catch { byId('restore-feedback').textContent = 'We couldn\'t request a link. Please try again.'; }
     finally { button.disabled = false; }
   });
   if (token) {

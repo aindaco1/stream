@@ -2,7 +2,7 @@
 
 ## Awaiting approval for 0.2.0
 
-[PR #46](https://github.com/aindaco1/stream/pull/46) covers private links for films and saved program lineups, optional pricing, unpublish and archive, editable posters and SRT tracks, retention and download reports, library-wide Vimeo import, R2 forecasts and the public site refresh. [Changelog](CHANGELOG.md) · [Release checks](docs/release-evidence/v0.2.0.md)
+[PR #46](https://github.com/aindaco1/stream/pull/46) lets you send a private cut without setting a price, see where people stopped watching and compare downloads across a program. You can also unpublish or archive a title, edit posters and subtitles, import from Vimeo and estimate Cloudflare costs. The release updates the public site and the help you'll see as you work. [Changelog](CHANGELOG.md) · [Release checks](docs/release-evidence/v0.2.0.md)
 
 | Next step | Acceptance |
 | --- | --- |

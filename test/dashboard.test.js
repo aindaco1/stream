@@ -247,7 +247,7 @@ test('filmmaker dashboard publishes verified films, scopes analytics and honors 
   assert.doesNotMatch(overview, />Sales<\/dt>/);
   const empty = await ben.get();
   assert.doesNotMatch(empty, /class="hint net-calculation"|class="recent-revenue"|My &lt;film&gt;/);
-  assert.match(empty, /first paid order, you’ll see a 30-day revenue chart and your top titles/);
+  assert.match(empty, /first paid order, you'll see a 30-day revenue chart and your top titles/);
   assert.doesNotMatch(overview, /first paid order/);
   for (const seconds of [0, 10, 20]) catalog.recordView(ada.id, 'paid', randomUUID(), {seconds});
   const timed = (await ada.get()).split('id="overview"')[1].split('<section class="film-list"')[0];

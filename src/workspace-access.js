@@ -52,16 +52,16 @@ export function accessPage({ signup, siteKey, message, error, mode, pilotNotice 
   return workspacePage(title, null, `<section class="sign-in-panel">
     <h1>${signup ? 'Sign up for Stream' : 'Sign in to Stream'}</h1>
     ${feedback}
-    ${signup && !pilotNotice ? '<p>Share a <a href="/faq#screening-links">private screening</a> or sell a film on your site. You’ll need <a href="/faq#storage">your own storage</a>. Connect Stripe when you’re ready to sell.</p>' : ''}
+    ${signup && !pilotNotice ? `<p>You'll need <a href="/faq#storage">your own Cloudflare storage</a> for your films. You can send a <a href="/faq#screening-links">private screening</a> before you set a price or connect Stripe.</p>` : ''}
     <div class="field-stack" data-request-link>
-      ${pilotNotice || mode === 'test' ? `<p class="hint">${escapeHtml(pilotNotice || 'This rehearsal uses test payments.')}</p>` : ''}
+      ${pilotNotice || mode === 'test' ? `<p class="hint">${escapeHtml(pilotNotice || 'This account uses test payments.')}</p>` : ''}
       ${siteKey ? `<form method="post" action="${path}/request">
         <label>Email address<input type="email" name="email" autocomplete="email" inputmode="email" required maxlength="254"></label>
         ${signup ? `<label><input type="checkbox" name="agreement" value="${agreementVersion}" required><span>I agree to the ${agreement}.</span></label>` : ''}
         <div class="cf-turnstile" data-sitekey="${escapeHtml(siteKey)}" data-action="${signup ? 'stream_signup' : 'stream_signin'}" data-size="compact"></div>
         <button type="submit">${signup ? 'Email me a sign-up link' : 'Email me a sign-in link'}</button>
         <p class="hint">Your email link works once and expires in 15 minutes.</p></form>` :
-        '<p>Email access is temporarily unavailable. Please try again later.</p>'}
+        '<p>We can\'t send email links right now. Please try again later.</p>'}
       ${signup ? '' : `<p>New to Stream? <a href="${signUpPath}">Sign up for free</a></p>`}
     </div>
     <p role="status" data-email-sign-in hidden>${signup ? 'Creating your account…' : 'Signing you in…'}</p>
@@ -80,26 +80,26 @@ export async function handleAccess({path, method, get, origin, env, store, mode,
   if (get && legacyAudience && !path.endsWith('/request')) return redirect(canonical);
   if (path.endsWith('/request')) {
     if (method !== 'POST') return reject(405, 'Use the email form.');
-    if (!siteKey) return showAccess(503, 'Email access is temporarily unavailable.', true);
+    if (!siteKey) return showAccess(503, 'We can\'t send email links right now.', true);
     let form;
     try { form = await formData(); } catch { return showAccess(400, 'Use the email form.', true); }
     if (!mailbox(form.email)) return showAccess(400, 'Enter a valid email address.', true);
     if (signup && form.agreement !== agreementVersion) return showAccess(400, 'Read and agree to the filmmaker agreement to sign up.', true);
     const challenge = await verifyChallenge(new Request(origin), env, form['cf-turnstile-response'],
       { secretEnvNames: ['STREAM_TURNSTILE_SECRET_KEY'], action: signup ? 'stream_signup' : legacyAudience ? 'stream_' + legacyAudience : 'stream_signin' });
-    if (!challenge.ok) return showAccess(challenge.status, 'The security check could not be verified. Please try again.', true);
+    if (!challenge.ok) return showAccess(challenge.status, 'The security check didn\'t go through. Please try again.', true);
     const delivery = signup ? store.requestSignup(form.email, form.agreement) : store.requestLogin(form.email, legacyAudience);
     if (delivery) {
       const home = env.STREAM_PUBLIC_ORIGIN || origin;
       const link = home + (delivery.signup ? signUpPath : signInPath) + '#magic-link=' + delivery.code;
       const content = streamLinkEmail(delivery.signup
-        ? { subject: 'Confirm your email for Stream', message: 'Confirm your email address to create your filmmaker account.', action: 'Create my account', link }
-        : { subject: 'Sign in to Stream', message: 'Open your dashboard with the link below.', action: 'Open my dashboard', link });
+        ? { subject: 'Confirm your email for Stream', message: 'Use this link to confirm your email and set up your filmmaker account.', action: 'Create my account', link }
+        : { subject: 'Sign in to Stream', message: 'Use this link to go straight to your dashboard.', action: 'Open my dashboard', link });
       queue(sendStreamEmail({ key: env.RESEND_API_KEY, payload: { from, to: [delivery.email], ...content }, fetchImpl: mailFetch,
         idempotencyKey: 'stream-login-' + createHash('sha256').update(delivery.code).digest('hex') })
         .then(response => { if (!response.ok) throw new Error(); }).catch(() => console.error('Stream sign-in email delivery failed.')));
     }
-    return showAccess(200, signup ? 'Check your inbox for a private link to Stream. If it hasn’t arrived in a few minutes, check your spam folder or try again.' : 'If this email is linked to an account, a sign-in link will arrive shortly. Check your spam folder, too.');
+    return showAccess(200, signup ? 'Check your inbox for a private link to Stream. Give it a few minutes, then check your spam folder or ask for another link.' : 'If this email is linked to an account, we\'ll send you a sign-in link. Check your spam folder if you don\'t see it.');
   }
 
   if (get) return showAccess(200);
@@ -109,7 +109,7 @@ export async function handleAccess({path, method, get, origin, env, store, mode,
     const login = signup
       ? { id: store.confirmSignup(code || '', agreement), audience: 'filmmaker' }
       : store.redeemLogin(code || '', legacyAudience);
-    if (!login?.id) return showAccess(401, 'This link is no longer valid. Request a fresh email link.', true);
+    if (!login?.id) return showAccess(401, 'This link no longer works. Ask for a new one below.', true);
     const admin = login.audience === 'admin';
     const destination = signup ? '/setup/settings' : dashboardPath(admin);
     return redirect(destination, { 'Set-Cookie': sessionCookie(login.id, admin ? 12 * 3600 : 14 * 86400, login.audience, origin.startsWith('https:')) });

@@ -66,7 +66,7 @@ export function couponStore(db,transaction) {
 const count = new Intl.NumberFormat('en-US');
 
 function couponUsage(coupon) {
-  if (!coupon.id) return '<p class="hint">An unfinished checkout reserves one use for up to 24 hours.</p>';
+  if (!coupon.id) return '<p class="hint">If someone starts checkout and leaves, we hold one use for up to 24 hours.</p>';
   const { uses, maxUses } = coupon;
   const used = count.format(uses);
   if (!maxUses) return `<p class="coupon-usage">${used} used or reserved</p>`;
@@ -90,7 +90,7 @@ export function couponPanel(csrf, { coupons = [], titles = [] } = {}) {
       ${hidden('csrf', csrf)}${hidden('id', c.id || '')}${hidden('version', c.version ?? '')}
       <header class="section-heading">
         <div class="settings-title"><h2>${heading}</h2>${status ? `<span class="provider-status">${status}</span>` : ''}</div>
-        ${c.id ? '' : '<p>One code per order, applied before tips and tax.</p>'}
+        ${c.id ? '' : '<p>Viewers can use one code per order. We apply it before tips and tax.</p>'}
       </header>
       <div class="coupon-fields">
         <div class="coupon-discount">
