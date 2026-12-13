@@ -36,7 +36,7 @@
 ### Accessibility, discovery and security
 
 - The header height and the gap above page content stay consistent across the workspace and public pages. The FAQ uses diagrams, charts and examples. The header mark and favicon match the homepage animation and respect reduced motion.
-- Narrow screens with enlarged text get stacked metrics, subtitle fields and coupon actions. Long selections stay inside their controls in WebKit.
+- Narrow screens with enlarged text get stacked cost comparisons, metrics, subtitle fields and coupon actions. Long selections stay inside their controls in WebKit.
 - The five public pages share a branded preview image and have distinct titles and descriptions. Private pages stay out of the sitemap and omit social tags.
 - Filmmaker and operator sessions reject ambiguous cookies using the same parser as screenings. The browser suite checks Chrome, Firefox and WebKit, including 200% text and public page anchors.
 

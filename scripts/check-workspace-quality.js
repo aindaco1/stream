@@ -320,6 +320,13 @@ try {
         root.style.fontSize = '200%';
         const zoomOverflow = root.scrollWidth - innerWidth;
         if (zoomOverflow > 1) problems.push(['Overflow with enlarged text', zoomOverflow]);
+        // Page width alone can miss a chart expanding inside its own scroll area.
+        for (const box of document.querySelectorAll('.price-comparison, .request-comparison')) {
+          if (!box.clientWidth) continue;
+          if (box.scrollWidth > box.clientWidth + 1 ||
+              [...box.querySelectorAll('td')].some(cell => cell.scrollWidth > cell.clientWidth + 2))
+            problems.push(['Cost comparison overflows with enlarged text', box.className]);
+        }
         root.style.removeProperty('font-size');
         return problems;
       });

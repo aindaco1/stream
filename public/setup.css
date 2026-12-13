@@ -555,15 +555,27 @@ button:disabled { opacity: .55; cursor: default; }
 @container (max-width: 21rem) {
   .price-options, .price-comparison table { font-size: .8125rem; }
   .price-options label { padding-inline: .25rem; }
+  .price-comparison td { white-space: nowrap; padding-inline-start: .5rem; }
 }
 @container (width < 16rem) {
   .storage-examples dl div { grid-template-columns: minmax(0, 1fr); }
   .storage-examples dd { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
-  .price-comparison, .request-comparison { overflow-x: auto; align-items: stretch; }
-  .price-comparison .rental-ring { align-self: center; }
-  .request-comparison { grid-template-columns: minmax(0, 1fr); }
-  .request-comparison table { width: max-content; min-width: 100%; }
-  .price-comparison :is(th, td) { padding-inline-end: .4rem; }
+  /* At large text sizes keep each comparison and its numbers together. */
+  .price-examples :is(table, tbody, tfoot) { display: block; text-align: start; }
+  .price-examples thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .price-examples tr { display: grid; gap: .25rem; padding-block: .5rem; border-top: 1px solid var(--line); }
+  .price-examples tr > :is(th, td) { padding: 0; }
+  .price-comparison tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .price-comparison tr th { grid-column: 1 / -1; font-weight: 650; }
+  .price-comparison tbody tr:last-child th { padding-left: 0; }
+  .price-comparison td::before { display: block; color: var(--muted); font-weight: 400; content: 'No tip' / ''; }
+  .price-comparison td:last-child { text-align: end; }
+  .price-comparison td:last-child::before { content: '10% tip' / ''; }
+  .request-comparison tr > :nth-child(2) { width: auto; padding: 0; }
+  .request-comparison tbody :is(th:first-child, td) { text-align: center; }
+  .request-comparison tbody th::after { content: ' views' / ''; }
+  .request-comparison td span::after { color: var(--muted); content: 'Reads' / ''; }
+  .request-comparison td:last-child::before { content: 'Cost ' / ''; }
 }
 @media (forced-colors: active) {
   .price-options input:checked + label { outline: 2px solid Highlight; }
