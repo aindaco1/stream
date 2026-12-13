@@ -31,9 +31,18 @@ if (overview?.hasAttribute('data-pending-fees')) {
           if (tip) tip.textContent = label.dataset.fieldHelp;
           current.querySelector('dd').textContent = entry.querySelector('dd').textContent;
         }
+        for (const part of fresh.querySelectorAll('[data-overview-part]')) {
+          const current = card.querySelector('[data-overview-part="' + part.dataset.overviewPart + '"]');
+          if (!current) continue;
+          // A different highlighted day should not reset the chart or steal focus.
+          const values = node => Array.from(node.querySelectorAll('[data-value]'), bar => bar.dataset.value).join('|');
+          if (part.dataset.overviewPart === 'history' && values(current) === values(part) &&
+              current.querySelector('.revenue-ranking')?.innerHTML === part.querySelector('.revenue-ranking')?.innerHTML) continue;
+          current.replaceChildren(...part.childNodes);
+        }
         const oldNote = card.querySelector('.net-calculation'), newNote = fresh.querySelector('.net-calculation');
         if (oldNote) oldNote.remove();
-        if (newNote) card.querySelector('details').append(newNote);
+        if (newNote) card.querySelector('.analytics-breakdown').append(newNote);
         card.toggleAttribute('data-pending-fees', fresh.hasAttribute('data-pending-fees'));
       }
       for (const row of update.querySelectorAll('[data-report-row]')) {

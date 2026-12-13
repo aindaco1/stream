@@ -1,3 +1,5 @@
+import { makeServer } from '../src/server.js';
+import { programAudiencePage } from '../src/audience.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -257,6 +259,29 @@ test('orders pin the lineup, terms, originals and member play counts across edit
   assert.equal(store.ownsTestAccount(owner, account), true);
 });
 
+test('archiving a film withdraws its selling programs and preserves their saved lineups', async t => {
+  const { catalog, id, store, owner, first, save, enablePayments } = await workspace(t);
+  enablePayments();
+  save();
+  await catalog.publish(owner, id);
+  const current = catalog.get(id);
+  const order = store.reserveViewerOrder({ ...current, tokenHash: 'pending', platform: 'acct_platform',
+    origin: 'http://localhost', kind: 'rent', amount: 400 });
+  store.bindViewerSession(order.orderId, 'cs_pending');
+  const lineup = store.program(owner, id).members;
+  assert.ok(store.setFilmPublication(owner, first, false, { archive: true }));
+  assert.equal(store.programLibrary(owner, null).some(film => film.id === first), false);
+  assert.equal(catalog.get(id), undefined);
+  assert.equal(store.viewerOrderById(order.orderId).withdrawalState, 'requested');
+  assert.ok(catalog.get(id, { entitled: true, revision: current.revision }));
+  assert.deepEqual(store.program(owner, id).members, lineup);
+  await assert.rejects(catalog.publish(owner, id), /Restore or remove/);
+  assert.ok(store.restoreTitle(owner, first));
+  assert.equal(catalog.get(id), undefined);
+  await catalog.publish(owner, id);
+  assert.ok(catalog.get(id));
+});
+
 test('a paid program counts one sale, saves the purchased title position and supports a program poster', async t => {
   const { catalog, id, store, owner, first, second, foreign, save, enablePayments } = await workspace(t);
   enablePayments();
@@ -282,6 +307,12 @@ test('a paid program counts one sale, saves the purchased title position and sup
   assert.deepEqual([stats.rentals, stats.revenue, stats.netRevenue], [1, 400, 358]);
   assert.equal(store.programs(owner)[0].stats.rentals, 1);
   assert.ok(store.dashboardFilms(owner).every(f => f.stats.rentals === 0));
+  const recentRevenue = store.recentRevenue(owner);
+  assert.deepEqual(recentRevenue.rows.map(({filmId, cents}) => [filmId, cents]), [[id, 400]]);
+  const refresh = renderDashboard({ films: store.dashboardFilms(owner), programs: store.programStats(owner),
+    recentRevenue, metricsOnly: true, completedDraft: false });
+  assert.ok(refresh.includes('?film=' + id + '&amp;tab=analytics#' + id + '" title="Night screening"'));
+  assert.match(refresh, /class="revenue-ranking"[\s\S]*<strong>\$4\.00<\/strong>/);
 
   function setPoster(itemId, version) {
     const lock = store.beginThumbnailEdit(owner, itemId);
@@ -298,7 +329,10 @@ test('a paid program counts one sale, saves the purchased title position and sup
   assert.equal(await catalog.poster(id, {memberId: foreign}), undefined);
   setPoster(id, null);
   assert.equal((await catalog.poster(id)).toString(), first + '/film-art');
-  store.unpublishProgram(owner, id);
+  assert.ok(store.unpublishProgram(owner, id, { archive: true }));
+  assert.equal(store.program(owner, id).archived, true);
+  assert.ok(catalog.get(id, { entitled: true, revision: spec.revision }));
+  assert.ok(store.restoreTitle(owner, id));
   assert.equal(catalog.isPublished(owner, id), false);
   assert.equal(await catalog.poster(id), undefined);
   assert.equal(store.viewerOrderById(order.orderId).status, 'paid');
@@ -435,4 +469,68 @@ test('a program caps its preview against its selected title, including an openin
   await catalog.publish(owner,id);
   assert.equal(catalog.get(id).previewId, feature);
   assert.equal((await (await catalog.open(id)).preview()).seconds, 180);
+});
+
+test('program downloads count full deliveries by edition and keep ZIPs separate from film choices', async t => {
+  const {store, owner, id, catalog, first, second, save, enablePayments, directory} = await workspace(t);
+  enablePayments();
+  save();
+  await catalog.publish(owner, id);
+  const {revision, authority} = catalog.get(id);
+  authority.verifyDownloadGrant = () => ({orderId: 'paid-order'});
+  let allowed = true;
+  const server = await makeServer(null, {catalog, mode:'test', checkout:{
+    verifyPurchase: () => true, accessAllowed: () => allowed
+  }});
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const base = 'http://127.0.0.1:' + server.address().port + '/film/' + id + '/v/' + revision;
+  async function request(member, status, {method = 'GET', range} = {}) {
+    const res = await fetch(base + (member ? '/title/' + member : '') + '/download', {
+      method, headers:{ Authorization:'Bearer test', ...(range && {Range:range}) }
+    });
+    assert.equal(res.status, status);
+    await res.arrayBuffer();
+  }
+  const counts = days => store.programDownloads(owner, id, revision, days);
+  await request(first, 200, {method:'HEAD'});
+  await request(null, 200, {method:'HEAD'});
+  await request(first, 206, {range:'bytes=1-3'});
+  await request(first, 416, {range:'bytes=9000-'});
+  allowed = false;
+  await request(first, 403);
+  assert.equal(counts(30).size, 0);
+  allowed = true;
+  await request(first, 200);
+  await request(first, 206, {range:'bytes=0-'});
+  await request(null, 200);
+  assert.deepEqual(counts(7), new Map([[first,2],['',1]]));
+  assert.equal(store.programDownloads('Other', id, revision, 30).size, 0);
+  const db = new DatabaseSync(join(directory, 'setup.sqlite'));
+  db.prepare("UPDATE program_downloads SET day=date('now','-10 days') WHERE member=''").run();
+  db.close();
+  assert.deepEqual(counts(7), new Map([[first,2]]));
+  assert.equal(counts(30).get(''), 1);
+
+  const play = JSON.stringify({seq:1,duration:45,seconds:45,covered:45,bins:[0,1,2],startup:200,failed:false,stalls:0});
+  catalog.audience(catalog.get(id),first,'buy',randomUUID(),play);
+  for (let i=0;i<3;i++) catalog.audience(catalog.get(id),second,'buy',randomUUID(),play);
+  catalog.audience(catalog.get(id),first,'rent',randomUUID(),play);
+  catalog.audience(catalog.get(id),catalog.get(id).previewId,'preview',randomUUID(),play);
+  assert.equal(store.programStarts(owner,id,revision,'paid',30), 5);
+  assert.equal(store.audienceReport(owner,id+'/'+first,revision,'paid',30).starts, 2);
+  const summary = programAudiencePage(store,owner,store.program(owner,id),new URLSearchParams());
+  assert.match(summary,/selected>Rentals and purchases<[^]*5 program screenings/);
+  save({title:'Later lineup'});
+  await catalog.publish(owner, id);
+  const program = store.program(owner, id);
+  assert.equal(store.programDownloads(owner,id,program.revision,90).size,0);
+  assert.deepEqual(store.publishedProgramVersions('Other',id),[]);
+  const html = programAudiencePage(store,owner, program, new URLSearchParams({kind:'buy', days:'30',revision}));
+  const [viewing,downloads] = html.split('class="section-stack download-report"');
+  assert.match(viewing,/Starts by title[^]*>Second<[^]*0:45[^]*100%[^]*>First</);
+  assert.match(downloads,/Downloads by title[^]*>First<[^]*>Second</);
+  assert.match(downloads,/Full program ZIPs <strong>1</);
+  assert.ok(downloads.includes('kind=buy&amp;days=30&amp;revision='+revision+'&amp;member='+first));
+  assert.equal(store.programs(owner)[0].stats.purchases, 0);
 });

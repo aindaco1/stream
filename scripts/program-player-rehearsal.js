@@ -118,7 +118,7 @@ export async function checkProgramPlayer({ frame, neighbor, app, fixture, previe
   const unavailable = route => route.fulfill({status:503});
   await frame.page().route(clipPath, unavailable);
   await frame.locator('#play').click();
-  await frame.locator('#status').filter({hasText:/could not load/}).waitFor();
+  await frame.locator('#status').filter({hasText:/The (preview|video) didn't load. Select Play to try again/}).waitFor();
   await frame.page().unroute(clipPath, unavailable);
   await preview(frame);
   await complete(frame,'buy');

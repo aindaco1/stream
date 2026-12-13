@@ -1,3 +1,4 @@
+import { observeAudience } from './audience.js';
 import { attachSubtitles } from './subtitles.js';
 import { attachAirPlay, requestAirPlayLease } from './airplay.js';
 import { attachVideoControls } from './video-controls.js';
@@ -24,7 +25,7 @@ window.addEventListener('hashchange', () => {
 });
 
 let rendition = '', playbackGeneration = 0;
-let pendingAutoplay;
+let pendingAutoplay, programScreening;
 let stream, renewal, startupTimer, viewId, playGrant, checkout, library;
 const startupLimit = 45000;
 let counted = false, paid = false, purchase = false;
@@ -66,11 +67,11 @@ if (!receipt && document.body.dataset.checkout === 'true') {
           if (!response.ok) throw new Error('Unavailable');
           await checkout.restoreAttempt((await response.json()).token);
           box.hidden = true;
-        } catch { status.textContent = 'This email link could not be used. Try again or request a new link below.'; }
+        } catch { status.textContent = 'This link didn\'t work. Try again or ask for a new link below.'; }
         finally { button.disabled = false; }
       });
     } else if (document.body.dataset.published === 'false' && !fragment.has('attempt')) {
-      status.textContent = 'This screening is closed to new viewers. Open your private access link to continue watching.';
+      status.textContent = 'This screening is closed to new viewers. Already rented or bought it? Open your private access link.';
     }
     checkout = attachViewerCheckout(filmId, fragment.get('attempt'), (order, watchNow) => {
       const continuing = paid && stream && (!program || program.versionBase === prefix + '/v/' + order.program?.revision);
@@ -98,7 +99,7 @@ if (!receipt && document.body.dataset.checkout === 'true') {
     }, () => program?.revision);
     if (video.ended || !previewSeconds) checkout.showOffer();
   }).catch(() => {
-    status.textContent = 'Checkout could not load. Refresh this player to try again.';
+    status.textContent = 'Checkout didn\'t load. Refresh the page to try again.';
   });
 }
 
@@ -133,7 +134,7 @@ function fail(message) {
 
 function watchStartup() {
   clearTimeout(startupTimer);
-  startupTimer = setTimeout(() => fail('Playback took too long to start. Select Play to retry.'), startupLimit);
+  startupTimer = setTimeout(() => fail('The film took too long to start. Select Play to try again.'), startupLimit);
 }
 
 function loadLibrary() {
@@ -165,7 +166,7 @@ async function startVideo() {
     if (generation !== playbackGeneration) return;
     clearTimeout(startupTimer);
     if (video.error) {
-      if (!stream?.selectAirPlaySubtitle) fail('This video could not load. Select Play to retry.');
+      if (!stream?.selectAirPlaySubtitle) fail('The video didn\'t load. Select Play to try again.');
       return;
     }
     if (error.name !== 'AbortError') {
@@ -230,7 +231,7 @@ async function rental(resumeAt = 0, autoplay = true, nativeAttempt = 0) {
     }
     await loadLibrary();
     if (generation !== playbackGeneration) return;
-    if (!window.Hls?.isSupported()) throw new Error('Open this player in a browser with Media Source playback.');
+    if (!window.Hls?.isSupported()) throw new Error('This browser can\'t play the video. Try opening the player in another browser.');
     const base = new URL(media + '/play/', location.origin);
     const player = new window.Hls({
       enableWorker: false, maxBufferLength: 12, maxMaxBufferLength: 20, startPosition: resumeAt,
@@ -342,6 +343,7 @@ function requestPlayback() {
   stopPlayback();
   paid = true;
   newView();
+  programScreening = viewId;
   rental(resumePosition);
 }
 
@@ -363,7 +365,7 @@ video.addEventListener('play', () => {
   });
 });
 video.addEventListener('error', () => {
-  if (!receipt && video.error && video.hasAttribute('src')) fail('This preview could not load. Select Play to retry.');
+  if (!receipt && video.error && video.hasAttribute('src')) fail('The preview didn\'t load. Select Play to try again.');
 });
 video.addEventListener('pause', () => {
   if (video.paused && video.readyState >= 2) clearTimeout(startupTimer);
@@ -416,6 +418,7 @@ video.addEventListener('playing', () => {
 video.addEventListener('ended', () => {
   if (paid) {
     if (program?.advance()) return;
+    programScreening = undefined;
     resumePosition = 0;
     fail(purchase ? 'Screening complete.' : 'Rental screening complete.');
     return;
@@ -434,3 +437,9 @@ video.addEventListener('ended', () => {
     }
   }
 });
+
+observeAudience(video, report=>{
+  const headers={'Content-Type':'text/plain'};
+  if (paid) headers.Authorization='Bearer '+playGrant;
+  fetch(mediaPrefix()+'/view',{method:'POST',headers,body:JSON.stringify({id:viewId,screening:paid?(programScreening??=viewId):viewId,paid,report}),keepalive:true,credentials:'omit'}).catch(()=>{});
+},()=>document.body.dataset.checkout==='true' && viewId);

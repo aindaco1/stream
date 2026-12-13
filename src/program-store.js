@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { posterChoice } from './film-embed.js';
 import { filmPrices, maxPreviewSeconds, previewSeconds, rentalHours } from './prices.js';
 
 export const isProgramId = id => typeof id === 'string' && /^p-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(id);
@@ -70,12 +71,17 @@ export function programStore(db, transaction, filmFor) {
     const saved = query('SELECT metadata FROM program_versions WHERE programId=? AND revision=?').get(id, revision);
     return saved && JSON.parse(saved.metadata);
   }
-  function unpublish(owner, id, unavailableTitle = null) {
+  function archivedMember(owner, members) {
+    return query(`SELECT f.metadata->>'$.title' AS title FROM films f JOIN json_each(?) m ON f.id=m.value->>'$.filmId'
+      WHERE f.owner=? AND f.metadata->>'$.archived'=1 LIMIT 1`).get(JSON.stringify(members), owner);
+  }
+  function unpublish(owner, id, unavailableTitle = null, archive = false) {
     const changed = query(
       `UPDATE programs SET published=0,version=version+1,
-        metadata=CASE WHEN ? IS NULL THEN metadata ELSE json_set(metadata,'$.unavailableTitle',?) END
-        WHERE owner=? AND id=? AND published=1`
-    ).run(unavailableTitle, unavailableTitle, owner, id).changes;
+        metadata=CASE WHEN ? THEN json_set(metadata,'$.archived',json('true'))
+          WHEN ? IS NULL THEN metadata ELSE json_set(metadata,'$.unavailableTitle',?) END
+        WHERE owner=? AND id=? AND (published=1 OR ?)`
+    ).run(Number(archive), unavailableTitle, unavailableTitle, owner, id, Number(archive)).changes;
     if (changed)
       query(
         "UPDATE viewer_test_orders SET withdrawalState='requested' WHERE owner=? AND filmId=? AND status='pending' AND withdrawalState IS NULL"
@@ -85,13 +91,27 @@ export function programStore(db, transaction, filmFor) {
   return {
     program,
     programVersion,
+    publishedProgramVersions(owner, id) {
+      return query(`SELECT v.revision,v.metadata->>'$.title' AS title
+        FROM program_versions v JOIN programs p ON p.id=v.programId
+        WHERE p.owner=? AND p.id=? ORDER BY v.revision=p.revision DESC,v.rowid DESC`).all(owner,id);
+    },
+    archivedMember,
     programLibrary(owner, id) {
       return query(`SELECT f.metadata,v.programId FROM films f LEFT JOIN program_videos v ON v.filmId=f.id
-        WHERE f.owner=? AND (v.filmId IS NULL OR (v.programId=? AND v.retired=0)) ORDER BY f.rowid DESC`)
-        .all(owner,id).map(({metadata,programId}) => {
-          const {id,title,duration,info,thumbnail} = JSON.parse(metadata);
-          return {id,title,duration,info,thumbnail,programId};
+        WHERE f.owner=? AND (v.filmId IS NULL OR (v.programId=? AND v.retired=0))
+        AND (? IS NOT NULL OR f.metadata->>'$.archived' IS NOT 1) ORDER BY f.rowid DESC`)
+        .all(owner,id,id).map(({metadata,programId}) => {
+          const {id,title,duration,info,thumbnail,revision,unsupportedSubtitles} = JSON.parse(metadata);
+          return {id,title,duration,info,thumbnail,programId,revision,unsupportedSubtitles};
         });
+    },
+    programExtras(owner) {
+      return query(`SELECT f.metadata,v.programId FROM program_videos v JOIN films f ON f.id=v.filmId
+        WHERE f.owner=? AND v.retired=0 ORDER BY f.rowid DESC`).all(owner).map(({ metadata, programId }) => {
+        const { id, title, duration, info, thumbnail, revision, unsupportedSubtitles } = JSON.parse(metadata);
+        return { id, title, duration, info, thumbnail, revision, unsupportedSubtitles, programId };
+      });
     },
     programFilmDetails(owner, ids) {
       const rows =
@@ -133,6 +153,7 @@ export function programStore(db, transaction, filmFor) {
       return transaction(() => {
         const current = program(owner, id);
         if (!current) throw invalid('Program unavailable.', 404);
+        if (current.archived) throw invalid('Restore this program before editing it.', 409);
         if (current.version !== expectedVersion) throw invalid('This program changed. Reload it before saving.', 409);
         if (
           typeof data?.title !== 'string' ||
@@ -154,6 +175,8 @@ export function programStore(db, transaction, filmFor) {
         if (new Set(members.map(m => m.filmId)).size !== members.length) throw invalid('Choose each title once.');
         for (const [i, m] of members.entries()) {
           const film = filmId.test(m.filmId) && filmFor(owner, m.filmId);
+          if (film?.archived && !current.members.some(item => item.filmId === m.filmId))
+            throw invalid('Restore this film before adding it to the lineup.');
           if (!film || (film.programId && (film.programId !== id || film.retired || m.role === 'film')))
             throw invalid('Choose a film from your own library.');
           if (!(
@@ -182,6 +205,7 @@ export function programStore(db, transaction, filmFor) {
           throw invalid('Enter a curator credit of up to 160 characters on one line.');
         const updated = {
           ...(curator.trim() && {curator:curator.trim()}),
+          ...((data.posterTemplate ?? current.posterTemplate) && {posterTemplate:posterChoice(data.posterTemplate ?? current.posterTemplate)}),
           title: data.title.trim(),
           members,
           previewFilmId,
@@ -208,6 +232,9 @@ export function programStore(db, transaction, filmFor) {
       return transaction(() => {
         const p = program(owner, id);
         if (p?.version !== version) throw invalid('This program changed. Reload it before publishing.', 409);
+        if (p.archived) throw invalid('Restore this program before publishing it.', 409);
+        const archived = archivedMember(owner, p.members);
+        if (archived) throw invalid('Restore or remove “' + archived.title + '” before publishing this program.');
         const metadata = JSON.stringify(snapshot);
         const revision = createHash('sha256').update(metadata).digest('base64url');
         query('INSERT OR IGNORE INTO program_versions VALUES(?,?,?)').run(id, revision, metadata);
@@ -219,8 +246,11 @@ export function programStore(db, transaction, filmFor) {
         return revision;
       });
     },
-    unpublishProgram(owner, id) {
-      return transaction(() => unpublish(owner, id));
+    unpublishProgram(owner, id, { archive = false, version } = {}) {
+      return transaction(() => {
+        if (version !== undefined && program(owner, id)?.version !== version) return false;
+        return unpublish(owner, id, null, archive);
+      });
     },
     pauseProgramsForSource(owner, {bucket, objectKey, spec}) {
       return transaction(() => {

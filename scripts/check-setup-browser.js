@@ -179,7 +179,7 @@ async function checkSignup(page, origin) {
     await page.goto(origin + '/admin/sign-in');
     await page.getByLabel('Email address').fill(address);
     await page.getByRole('button',{name:'Email me a sign-in link'}).click();
-    await page.getByRole('status').filter({hasText:/sign-in link will arrive/}).waitFor();
+    await page.getByRole('status').filter({hasText:/If this email is linked to an account, we'll send you a sign-in link/}).waitFor();
     const link = await openEmail(address);
     await page.waitForURL(origin + dashboard);
     return link;
@@ -258,7 +258,7 @@ async function checkSignup(page, origin) {
   await page.getByText('Signed in as ' + email).waitFor();
   await page.getByRole('button',{name:'Sign out',exact:true}).click();
   await page.goto(usedLink, {waitUntil:'commit'});
-  await page.getByRole('alert').filter({hasText:'Request a fresh email link'}).waitFor();
+  await page.getByRole('alert').filter({hasText:'Ask for a new one below'}).waitFor();
   await page.getByLabel('Email address').waitFor();
 
   const operator = 'operator@example.test';
@@ -318,7 +318,8 @@ async function signIn(page, origin, owner) {
 }
 
 async function checkFieldHelp(section) {
-  const missing = await section.locator('input:not([type=hidden]), textarea, select').evaluateAll(fields =>
+  await section.locator('.info-button').first().waitFor({state:'attached'});
+  const missing = await section.locator('input:not([type=hidden]), textarea, select:not(.dw-admin-mobile-tabs__control)').evaluateAll(fields =>
     fields.filter(field => !(field.getAttribute('aria-describedby') || '').split(' ').some(id =>
       document.getElementById(id)?.getAttribute('role') === 'tooltip')).map(field => field.name || field.type));
   assert.deepEqual(missing, [], 'Every field, including optional fields, has its own description');
@@ -337,19 +338,14 @@ async function checkBillingWidth(frame) {
 
 async function checkOverviewHelp(page) {
   const overview = page.locator('#overview');
+  assert.equal(await overview.locator('.revenue-chart, .order-shares progress').count(), 0);
   const breakdown = overview.locator('.analytics-breakdown');
   assert.ok(await breakdown.locator('[data-stat="taxCollected"]').isVisible(), 'Tax and fees are visible in Overview');
-  await breakdown.locator('summary').click();
   const buttons = overview.getByRole('button', {name:/^Help for /});
-  assert.deepEqual(await buttons.allTextContents(),
-    ['Paid plays','Avg. watch time','Rentals','Purchases','Net Revenue'].map(label => 'Help for ' + label));
-  const [card, toggle] = await Promise.all([overview.locator('.analytics-summary').boundingBox(), breakdown.locator('summary').boundingBox()]);
-  assert.ok(Math.abs(card.width - toggle.width) < 1, 'The disclosure fills the available width');
-  await breakdown.locator('summary').click({position:{x:toggle.width - 8, y:toggle.height / 2}});
+  const card = await overview.locator('.analytics-summary').boundingBox();
   const grid = await breakdown.locator('.film-stats').boundingBox();
-  assert.ok(Math.abs(grid.width - card.width) < 1, 'The expanded metrics fill the card');
+  assert.ok(Math.abs(grid.width - card.width) < 1, 'The visible metrics fill the card');
   assert.equal(await buttons.count(), await overview.locator('dt').count());
-  await breakdown.locator('summary').click();
   const iconGap = await overview.locator('.metric-label-end').first().evaluate(end => {
     const text = document.createRange();
     text.selectNodeContents(end.firstChild);
@@ -376,6 +372,65 @@ async function checkOverviewHelp(page) {
   assert.equal(await overview.getByRole('link',{name:'How these numbers are calculated'}).getAttribute('href'), '/setup/faq#dashboard-analytics');
 }
 
+async function checkRevenueChart(context, origin, store, spec) {
+  const order = store.reserveViewerOrder({ ...spec, tokenHash: 'overview-sale', platform: 'acct_platform',
+    origin, kind: 'rent', amount: spec.prices.rent });
+  store.bindViewerSession(order.orderId, 'cs_overview');
+  const payment = { intentId: 'pi_overview', chargeId: 'ch_overview', paidAt: Math.floor(Date.now() / 1000),
+    refundedAmount: 0, disputeStatus: null, revocationReason: null };
+  const saved = store.reconcileViewerPayment(store.viewerOrderById(order.orderId), payment);
+  const page = await context.newPage();
+  try {
+    await page.goto(origin + '/setup/dashboard');
+    const overview = page.locator('#overview');
+    const chart = overview.getByRole('slider');
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 860 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await chart.press('Home');
+    assert.match(await chart.getAttribute('aria-valuetext'), /\$0\.00$/);
+    await chart.press('End');
+    assert.equal(await chart.getAttribute('aria-valuenow'), '29');
+    await chart.click({ position: { x: 1, y: 20 } });
+    assert.equal(await chart.getAttribute('aria-valuenow'), '0');
+    await chart.press('ArrowRight');
+    assert.equal(await chart.getAttribute('aria-valuenow'), '1');
+    assert.ok(await overview.getByText('Awaiting final Stripe fees').isVisible());
+    store.reconcileViewerPayment(saved, { ...payment, stripeFeeCents: 40 });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await overview.locator('[data-report="overview"]:not([data-pending-fees])').waitFor();
+    assert.equal(await overview.locator('[data-stat="netPerOrder"] dd').innerText(), '$' + ((spec.prices.rent - 40) / 100).toFixed(2));
+    assert.equal(await chart.getAttribute('aria-valuenow'), '1');
+    assert.ok(await chart.evaluate(el => el === document.activeElement));
+    await overview.getByRole('link', { name: spec.title }).click();
+    assert.equal(await page.locator('#' + spec.id + ' .film-navigation [aria-current="page"]').innerText(), 'Analytics');
+    const sample = {seq:1, seconds:30, covered:30, duration:136, bins:[0,1], stalls:0, failed:false, startup:100};
+    assert.ok(store.recordAudience(spec.owner, spec.id, spec.revision, 'rent', 'retention-sample-01', JSON.stringify(sample)));
+    await page.goto(origin + '/setup/dashboard?film=' + spec.id + '&tab=analytics&kind=rent');
+    const retention = page.locator('.retention-chart');
+    const plot = retention.getByRole('slider');
+    const scene = retention.getByRole('combobox');
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 860 });
+      assert.ok(await retention.evaluate(el => el.scrollWidth === el.clientWidth && el.scrollHeight === el.clientHeight));
+      await plot.click({position:{x:1, y:10}});
+      assert.equal(await scene.inputValue(), '0');
+      await plot.hover({position:{x:Math.floor((await plot.boundingBox()).width / 2), y:10}});
+      assert.equal(await scene.inputValue(), '60');
+      assert.equal(await plot.getAttribute('aria-valuetext'), '1:00 · 0%');
+      assert.equal(await plot.locator('g.selected .bar-value').getAttribute('data-value'), '1:00 · 0%');
+      await plot.press('Home');
+      await plot.press('ArrowRight');
+      assert.equal(await scene.inputValue(), '15');
+      await plot.press('End');
+      assert.equal(await scene.inputValue(), '135');
+      await scene.selectOption('30');
+      assert.equal(await plot.getAttribute('aria-valuetext'), '0:30 · 0%');
+    }
+  } finally { await page.close(); }
+}
+
 async function checkTouchHelp(page) {
   const context = await page.context().browser().newContext({hasTouch:true, viewport:{width:320,height:568},
     storageState:await page.context().storageState()});
@@ -398,8 +453,19 @@ async function checkTouchHelp(page) {
   } finally { await context.close(); }
 }
 
+async function checkThumbnailActions(form) {
+  const preview = await form.locator('.thumbnail-preview').boundingBox();
+  const actions = form.locator('.film-actions');
+  const save = await actions.getByRole('button', { name: 'Save thumbnail' }).boundingBox();
+  assert.ok(Math.abs(save.x - preview.x) < 1 && save.y >= preview.y + preview.height,
+    'Thumbnail actions start below the preview at its left edge');
+  const tops = await actions.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().top));
+  assert.deepEqual(tops, [save.y, save.y, save.y], 'All three thumbnail actions fit on one desktop row');
+}
+
 async function checkThumbnails(page, publicUrl, fixtureBucket) {
-  const image = await sharp({ create: { width: 480, height: 480, channels: 3, background: '#526582' } }).png().toBuffer();
+  const image = await sharp({ create: { width: 480, height: 480, channels: 3, background: '#526582' } })
+    .composite([{input:{create:{width:240,height:480,channels:3,background:'#eeeeee'}},left:0,top:0}]).png().toBuffer();
   const posterUrl = publicUrl.replace('/embed/', '/film/') + '/thumbnail.jpg';
   const privateRoute = '/setup/thumbnail/' + publicUrl.split('/').pop();
   const form = page.getByRole('form', { name: 'Thumbnail for Projection test <first cut>', exact: true });
@@ -418,9 +484,11 @@ async function checkThumbnails(page, publicUrl, fixtureBucket) {
   await form.locator('canvas').waitFor();
   const desktopFile = await form.getByLabel('Thumbnail image').boundingBox();
   const desktopPreview = await form.locator('canvas').boundingBox();
-  assert.ok(desktopPreview.x >= desktopFile.x + desktopFile.width && desktopPreview.width > desktopFile.width);
+  assert.ok(desktopFile.x >= desktopPreview.x + desktopPreview.width && desktopPreview.width <= 240);
   await save.click();
   await form.getByText('Thumbnail saved.', { exact: true }).waitFor();
+  await checkThumbnailActions(form);
+  assert.ok((await form.locator('.thumbnail-preview').boundingBox()).width <= 192);
   assert.equal(new URL(page.url()).pathname, '/setup/dashboard');
   const view = page.locator('.film-sharing iframe').contentFrame();
   await view.locator('video[poster]').waitFor();
@@ -430,8 +498,27 @@ async function checkThumbnails(page, publicUrl, fixtureBucket) {
   assert.equal((await sharp(await first.body()).metadata()).width, 480);
   await page.reload();
   await form.getByRole('button', { name: 'Adjust saved framing' }).click();
+  const horizontal = form.getByLabel('Horizontal position');
+  await form.locator('canvas').waitFor();
+  assert.ok(await horizontal.isDisabled(), 'The full image width already fits');
+  assert.ok(await save.isDisabled());
+  await form.getByLabel('Zoom').fill('150');
+  assert.ok(await save.isEnabled());
+  await form.getByLabel('Zoom').fill('100');
+  assert.ok(await save.isDisabled());
+  await form.getByLabel('Zoom').fill('200');
+  assert.ok(await horizontal.isEnabled());
+  const sample = () => form.locator('canvas').evaluate(c => c.getContext('2d').getImageData(320,180,1,1).data[0]);
+  await horizontal.fill('0');
+  const leftPixel = await sample();
+  await horizontal.fill('100');
+  assert.notEqual(await sample(), leftPixel, 'Adjusting the saved crop redraws the live thumbnail');
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.ok(await form.locator('.thumbnail-poster').isVisible());
+  await form.getByRole('button', { name: 'Adjust saved framing' }).click();
   await page.setViewportSize({ width: 320, height: 720 });
   await form.locator('canvas').waitFor();
+  assert.equal(await form.getByLabel('Zoom').inputValue(), '100');
   const mobileFile = await form.getByLabel('Thumbnail image').boundingBox();
   const mobilePreview = await form.locator('canvas').boundingBox();
   const mobileZoom = await form.getByLabel('Zoom').boundingBox();
@@ -454,8 +541,8 @@ async function checkThumbnails(page, publicUrl, fixtureBucket) {
   await form.locator('canvas').waitFor();
   assert.equal(await form.getByLabel('Zoom').inputValue(), '200');
   page.once('dialog', dialog => dialog.accept());
-  await form.getByRole('button', { name: 'Delete thumbnail' }).click();
-  await form.getByText('Thumbnail deleted.', { exact: true }).waitFor();
+  await form.getByRole('button', { name: 'Remove thumbnail' }).click();
+  await form.getByText('Thumbnail removed.', { exact: true }).waitFor();
   assert.equal(fixtureBucket.objects.size, 0);
   await page.getByRole('button', { name: 'Publish film' }).click();
   await view.locator('video:not([poster])').waitFor();
@@ -483,6 +570,35 @@ async function openSection(page, id) {
   await panel.waitFor();
 }
 
+async function checkSettingsFocus(page) {
+  const originalSize = page.viewportSize();
+  const coupons = page.locator('#coupons');
+  const code = coupons.getByRole('form', { name: 'New coupon' }).getByLabel('Code', { exact: true });
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ ...originalSize, width });
+    await openSection(page, 'payments');
+    await page.reload();
+    await openSection(page, 'coupons');
+    await code.waitFor();
+    await page.waitForLoadState('load');
+    assert.ok(!await coupons.evaluate(panel => panel.matches(':focus')), 'Opening Coupons must not focus the panel');
+    await page.keyboard.press('Tab');
+    assert.ok(await code.evaluate(field => field.matches(':focus-visible')));
+  }
+  await openSection(page, 'payments');
+  await page.reload();
+  await page.locator('#tab-payments').press('ArrowRight');
+  await code.waitFor();
+  await page.locator('#tab-coupons:focus-visible').waitFor();
+  await page.keyboard.press('ArrowLeft');
+  await page.locator('#tab-payments:focus-visible').waitFor();
+  await page.goBack();
+  await page.locator('#tab-coupons[aria-selected=true]:focus').waitFor();
+  await page.goForward();
+  await page.locator('#tab-payments[aria-selected=true]:focus').waitFor();
+  await page.setViewportSize(originalSize);
+}
+
 async function finishStripe(page, mode, shouldResume) {
   await openSection(page, 'payments');
   const card = page.locator('#payments');
@@ -500,6 +616,9 @@ async function finishStripe(page, mode, shouldResume) {
     await providerReturn.click();
   }
   await card.locator('.provider-status').filter({ hasText: /^Connected$/ }).waitFor();
+  assert.equal(await card.getByRole('link', { name: 'Reset Stripe connection' }).count(), 1);
+  assert.equal(await card.getByRole('link', { name: /fees and payouts FAQ/ }).count(), 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await card.getByRole('button', { name: 'Check Stripe status' }).click();
 }
 
@@ -611,7 +730,6 @@ async function connectBucket(page, method, recover) {
     await checkFieldHelp(page.locator('main'));
     assert.equal(await token.getAttribute('type'), 'password');
     if (method === 'selected keys') {
-      await page.getByText('Use an existing access key pair', { exact: true }).click();
       const form = page.locator('form').filter({ has: page.locator('[name="accessKeyId"]') });
       assert.equal(await form.locator('[name="bucketUrl"]').inputValue(), bucketUrl);
       await submitKeyPair(form, secret, 'Connect with access keys');
@@ -632,16 +750,12 @@ async function connectBucket(page, method, recover) {
     }
   } else {
     async function fill(token) {
-      if (!await card.locator('[name="accessKeyId"]').isVisible()) {
-        await card.getByText('Enter connection details manually', { exact: true }).click();
-      }
       await card.locator('[name="accountId"]').fill(accountId);
       await card.locator('[name="bucket"]').fill(bucket);
       const form = card.locator('form').filter({ has: page.locator('[name="accessKeyId"]') });
       await submitKeyPair(form, token, 'Connect private bucket');
     }
     if (recover) {
-      await card.getByText('Enter connection details manually', { exact: true }).click();
       await fill('intentionally-wrong-fixture-key');
       await page.getByRole('alert').waitFor();
       assert.equal(await card.locator('[name="secretAccessKey"]').inputValue(), '');
@@ -652,6 +766,8 @@ async function connectBucket(page, method, recover) {
     await fill(secret);
   }
   await card.locator('.provider-status').filter({ hasText: /^Connected$/ }).waitFor();
+  await card.getByRole('heading', { name: /automatic reporting/i }).waitFor();
+  assert.ok(await card.getByRole('link', { name: 'Skip for now' }).isVisible());
   const markup = await page.content();
   assert.ok([secret, access, readToken].every(value => !markup.includes(value)), 'Credentials stay out of rendered HTML');
 }
@@ -659,7 +775,7 @@ async function connectBucket(page, method, recover) {
 async function replaceBucketKey(page, owner) {
   const storage = page.locator('#storage');
   await storage.getByRole('link', { name: 'Use a different bucket' }).click();
-  assert.ok(await storage.getByLabel('Bucket dashboard URL').isVisible());
+  await storage.getByLabel('Bucket dashboard URL').waitFor();
   await page.reload();
   await storage.getByRole('link', { name: 'Cancel bucket change' }).click();
   assert.equal(await storage.getByLabel('Bucket dashboard URL').count(), 0);
@@ -678,7 +794,6 @@ async function replaceBucketKey(page, owner) {
   await page.getByRole('alert').waitFor();
   assert.deepEqual(setup.store.uploadCredentials(owner, active), previous);
   assert.equal(await token.inputValue(), '');
-  await page.getByText('Use an existing access key pair', { exact: true }).click();
   const pair = page.locator('form').filter({ has: page.locator('[name=accessKeyId]') });
   await submitKeyPair(pair, secret, 'Save replacement key', replacementId);
   await storage.getByRole('link', { name: 'Replace R2 key' }).waitFor();
@@ -693,11 +808,20 @@ async function registerFilm(page, shouldRecover, origin, owner) {
   const section = page.locator('#film');
   assert.equal(await section.getByLabel('Video file').count(), 0);
   assert.equal(await section.locator('[name="objectKey"]').count(), 0);
+  const poster = section.frameLocator('.poster-preview');
+  await section.locator('.poster-preview').scrollIntoViewIfNeeded();
+  await poster.locator('body[data-poster=broadside] #film-title').waitFor();
+  if (shouldRecover) await checkPosterWorkspace(page, section.locator('.poster-workspace'));
+  await section.getByLabel('Film title').fill('Draft title');
+  await section.getByLabel('Poster template').selectOption('marquee');
+  await poster.locator('body[data-poster=marquee] #film-title').waitFor();
+  assert.equal(await poster.locator('#film-title').textContent(), 'Draft title');
   await section.locator('[name="rightsAccepted"]').check();
   await section.getByRole('button', { name: 'Confirm rights and continue' }).click();
+  assert.equal(await section.getByLabel('Film title').inputValue(), 'Draft title');
+  await poster.locator('body[data-poster=marquee] #film-title').waitFor();
   async function chooseBucketVideo(key) {
     const object = section.getByLabel('Video in your bucket');
-    if (!await object.isVisible()) await section.getByText('Use an existing file', { exact: true }).click();
     if (key === savedKey && !await object.locator('option').evaluateAll((options, key) => options.some(o => o.value === key), key)) {
       await section.getByRole('button', {name:'Load more files'}).click();
     }
@@ -711,6 +835,7 @@ async function registerFilm(page, shouldRecover, origin, owner) {
     await openWorkspace(page, 'Dashboard');
     await page.getByRole('link', { name: 'Continue film draft' }).click();
     assert.equal(await section.getByLabel('Film title').inputValue(), 'Projection test <first cut>');
+    await poster.locator('body[data-poster=marquee] #film-title').waitFor();
     await chooseBucketVideo('Incorrect/Short film.mp4');
     await section.getByRole('button', { name: 'Check film and create preview' }).click();
     await page.getByRole('alert').waitFor();
@@ -729,12 +854,14 @@ async function registerFilm(page, shouldRecover, origin, owner) {
     await section.getByRole('button', {name:'Preview selected video'}).click();
     await section.locator('[data-file-preview]').waitFor({ state:'visible' });
     await page.waitForFunction(() => document.querySelector('[data-file-preview]')?.readyState >= 2);
+    await poster.locator('video[poster^="blob:"]').waitFor();
     assert.ok(await section.locator('[data-file-preview]').evaluate(video => video.duration > 0 && video.duration <= 3.1));
   }
   await section.getByRole('button', { name: 'Check film and create preview' }).click();
   const preview = page.getByRole('link', { name: 'Watch private preview' });
   await preview.waitFor();
-  assert.ok(await page.getByText('Projection test <first cut>', { exact: true }).isVisible());
+  assert.ok(await page.locator('.dashboard-film > summary').getByText('Projection test <first cut>', { exact: true }).isVisible());
+  await page.frameLocator('.poster-preview').locator('body[data-poster=marquee] #film-title').waitFor();
   return preview.getAttribute('href');
 }
 
@@ -755,6 +882,7 @@ async function checkFilmUpload(page, movies) {
   padding.write('free', 4);
   const original = Buffer.concat([clip, padding]);
   await video.setInputFiles({ name: 'second screening.mp4', mimeType: 'video/mp4', buffer: original });
+  await section.frameLocator('.poster-preview').locator('video[poster^="blob:"]').waitFor();
   await section.getByRole('button', { name: 'Check film and create preview' }).click();
   const card = page.locator('.dashboard-film').filter({ has: page.getByText(title, { exact: true }) });
   await card.waitFor();
@@ -774,10 +902,12 @@ async function checkFilmUpload(page, movies) {
   const image = await sharp({ create: { width: 320, height: 180, channels: 3, background: '#896c50' } }).png().toBuffer();
   await editor.getByLabel('Thumbnail image').setInputFiles({ name: 'second.png', mimeType: 'image/png', buffer: image });
   await editor.locator('canvas').waitFor();
+  await card.frameLocator('.poster-preview').locator('video[poster^="blob:"]').waitFor();
   await editor.getByRole('button', { name: 'Save thumbnail' }).click();
   await editor.getByText('Thumbnail saved.', { exact: true }).waitFor();
   assert.equal(await otherCard.getAttribute('open'), null);
   assert.ok(await card.locator('.thumbnail-poster').isVisible());
+  assert.equal(await card.frameLocator('.poster-preview').locator('video[poster^="/setup/thumbnail/"]').getAttribute('poster'), await card.locator('.thumbnail-poster').getAttribute('src'));
   await otherCard.locator('summary').first().click();
   assert.equal(await card.getAttribute('open'), null);
   assert.ok(await other.getByRole('button', { name: 'Save thumbnail' }).isDisabled());
@@ -787,41 +917,195 @@ async function checkFilmUpload(page, movies) {
 }
 
 async function uploadSdh(page) {
-  const upload = page.getByRole('heading',{name:'Add a subtitle track'}).locator('..');
+  const upload = page.locator('.subtitle-editor > form:visible').first();
+  const help = page.getByRole('button',{name:'Help for SRT subtitles',exact:true}).first();
+  await help.click();
+  assert.match(await page.getByRole('tooltip').innerText(), /UTF-8.*512 KiB/);
+  await page.keyboard.press('Escape');
   await upload.getByLabel('Track label').fill('English SDH');
-  await upload.getByLabel('Language tag').fill('en');
+  await upload.getByLabel('Language').fill('en');
   await upload.getByLabel('Track type').selectOption('captions');
   await upload.getByLabel('SRT file').setInputFiles({name:'captions.srt',mimeType:'text/plain',
     buffer:Buffer.from('1\n00:00:01,000 --> 00:00:15,000\n[Footsteps]')});
-  await upload.getByRole('button',{name:'Add track'}).click();
-  await page.getByText('English SDH · en').waitFor();
+  await upload.getByRole('button',{name:'Save subtitles'}).click();
+  await upload.getByText('English SDH · en', {exact:true}).waitFor();
+  const save = upload.getByRole('button', {name:'Save subtitles'});
+  assert.ok(await save.isDisabled());
+  await upload.getByLabel('Track label').fill('English');
+  assert.ok(await save.isEnabled());
+  await upload.getByLabel('Track label').fill('English SDH');
+  assert.ok(await save.isDisabled());
+  const replacement = upload.getByLabel('Replace SRT file');
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), replacement.click()]);
+  await picker.setFiles({name:'captions.srt', mimeType:'text/plain', buffer:Buffer.from('Replacement')});
+  assert.equal(await upload.locator('[data-filename]').textContent(), 'captions.srt');
+  assert.ok(await save.isEnabled());
+  await replacement.setInputFiles([]);
+  assert.ok(await save.isDisabled());
+  await upload.getByRole('button', {name:'Add track'}).click();
+  const extra = upload.locator('.subtitle-row').last();
+  await extra.getByLabel('Track label').fill('Temporary');
+  await extra.getByRole('button', {name:'Remove', exact:true}).click();
+  assert.ok(await save.isDisabled());
+  await upload.getByRole('button', {name:'Add track'}).click();
+  await extra.getByLabel('Track label').fill('French');
+  await extra.getByLabel('Language').fill('fr');
+  await extra.getByLabel('SRT file').setInputFiles({name:'french.srt',mimeType:'text/plain',
+    buffer:Buffer.from('1\n00:00:01,000 --> 00:00:03,000\nBonjour')});
+  await save.click();
+  await upload.getByText('French · fr', {exact:true}).waitFor();
+  await extra.getByLabel('Track label').fill('Français');
+  await save.click();
+  await upload.getByText('Français · fr', {exact:true}).waitFor();
+  const first = upload.locator('.subtitle-row').first();
+  await extra.getByRole('button', {name:'Move track up'}).click();
+  assert.ok(await save.isEnabled());
+  await first.getByRole('button', {name:'Move track down'}).click();
+  assert.ok(await save.isDisabled());
+  await extra.getByRole('button', {name:'Move track up'}).click();
+  await save.click();
+  await upload.getByText('Subtitles saved.', {exact:true}).waitFor();
+  await page.reload();
+  assert.equal(await first.getByLabel('Track label').inputValue(), 'Français');
+  await first.getByRole('button', {name:'Remove',exact:true}).click();
+  await save.click();
+  await upload.getByText('Subtitles saved.', {exact:true}).waitFor();
+  assert.equal(await upload.locator('.subtitle-row').count(), 1);
+}
+
+async function checkPosterWorkspace(page, workspace) {
+  const viewport = page.viewportSize();
+  const poster = workspace.locator('.poster-pane');
+  const fields = workspace.locator('.poster-fields');
+  async function checkTemplate() {
+    const select = poster.getByLabel('Poster template', { exact: true });
+    const picker = await select.boundingBox();
+    const frame = await poster.locator('.poster-preview').boundingBox();
+    assert.ok(picker.y + picker.height <= frame.y && Math.abs(picker.x - frame.x) < 1 &&
+      Math.abs(picker.width - frame.width) < 1, 'The template selector aligns with the preview below it');
+    assert.ok(await select.evaluate(el => el.form === el.closest('.poster-workspace').querySelector('[data-poster-form]')));
+  }
+  await page.setViewportSize({width: 1024, height: 740});
+  await fields.locator('button:visible').last().scrollIntoViewIfNeeded();
+  await checkTemplate();
+  const [left, right] = await Promise.all([poster.boundingBox(), fields.boundingBox()]);
+  assert.ok(left.x + left.width <= right.x, 'The desktop poster sits beside the fields');
+  assert.ok(left.y < 740 && left.y + left.height > 0, 'The poster stays visible at the end of the form');
+  await page.setViewportSize({width: 390, height: 740});
+  await checkTemplate();
+  const stacked = await workspace.evaluate(el =>
+    el.querySelector('.poster-pane').getBoundingClientRect().bottom <= el.querySelector('.poster-fields').getBoundingClientRect().top + 1);
+  assert.ok(stacked, 'Narrow screens use one column');
+  await page.setViewportSize(viewport);
+}
+
+async function checkTabPosition(page, nav, name, width) {
+  const viewport = page.viewportSize();
+  await page.setViewportSize({width, height: 960});
+  // Start away from the default fragment position. A short last panel
+  // would normally pull the navigation down to the bottom of the page.
+  await nav.evaluate(el => scrollBy(0, el.getBoundingClientRect().top - 170));
+  const before = (await nav.boundingBox()).y;
+  const link = nav.locator('.tab-bar a').filter({hasText: name});
+  const url = await link.evaluate(el => el.href);
+  const select = nav.locator('select');
+  if (await select.isVisible()) await select.selectOption(url);
+  else await link.click();
+  await page.waitForURL(url, {waitUntil: 'load'});
+  const check = async () => {
+    assert.equal(await link.getAttribute('aria-current'), 'page');
+    const after = (await nav.boundingBox()).y;
+    assert.ok(Math.abs(after - before) <= 1, `${name} moved from ${before} to ${after} at ${width}px`);
+  };
+  await check();
+  if (name === 'Price') {
+    await page.reload();
+    await check();
+  }
+  await page.setViewportSize(viewport);
+}
+
+async function checkArchive(page, id, kind) {
+  const active = page.locator('#' + kind + 's #' + id);
+  const archived = page.locator('#archive #' + id);
+  await active.getByRole('button', {name: 'Archive ' + kind}).click();
+  const restore = archived.getByRole('button', {name: 'Restore ' + kind});
+  await restore.waitFor();
+  await page.reload();
+  await restore.waitFor();
+  assert.equal(await active.count(), 0);
+  assert.equal(await archived.getByRole('link', {name: 'Price'}).count(), 0);
+  await restore.click();
+  await active.getByRole('button', {name: 'Archive ' + kind}).waitFor();
+  assert.match(await active.locator('summary').first().innerText(), /Private|Draft/);
+  assert.equal(await archived.count(), 0);
 }
 
 async function checkProgramEditor(page) {
   assert.equal(await page.locator('#films').getByRole('button', {name:'Create program'}).count(), 0);
   await page.locator('#programs button.primary').filter({hasText:'Create program'}).click();
-  const form = page.locator('.program-editor');
+  const programCard = page.locator('#programs .dashboard-film[open]');
+  const form = programCard.locator('.program-editor');
+  await page.waitForLoadState('domcontentloaded');
   await checkFieldHelp(form);
+  const saveDraft = form.getByRole('button', {name:'Save draft'});
+  const publish = programCard.getByRole('button',{name:'Publish program',exact:true});
+  assert.ok(await saveDraft.isDisabled());
+  await publish.click();
+  assert.ok(await form.getByLabel('Program title').evaluate(input => input === document.activeElement));
+  await form.getByLabel('Program title').fill('Title');
+  await publish.click();
+  assert.match(await form.getByRole('alert').textContent(), /two films/);
+  await form.getByLabel('Program title').fill('');
+  assert.ok(await saveDraft.isDisabled());
   const previewLength = form.getByLabel('Free preview (seconds)');
   assert.equal(await previewLength.getAttribute('max'), '180');
   await previewLength.fill('180');
+  await checkPosterWorkspace(page, programCard.locator('.poster-workspace'));
   await form.getByLabel('Program title').fill('Two projections');
+  const poster = programCard.frameLocator('.poster-preview');
+  assert.equal(await poster.locator('#film-title').innerText(), 'TWO PROJECTIONS');
+  await programCard.getByLabel('Poster template').selectOption('marquee');
+  assert.equal(await poster.locator('#film-title').innerText(), 'Two projections');
+  await form.getByLabel('Curated by').fill('Maya & Lee');
+  assert.equal(await poster.locator('#poster-byline').textContent(), 'Curated by Maya & Lee');
   await page.setViewportSize({width:320,height:780});
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'program editor fits a narrow phone');
   await page.setViewportSize({width:1024,height:840});
   const first = 'Projection test <first cut>', second = 'Uploaded second screening';
-  await form.getByRole('checkbox', {name:first,exact:true}).check();
+  const choices = form.locator('.program-lineup [data-empty-order] + .program-choices');
+  assert.equal(await form.getByText('Films to add', {exact:true}).count(), 0);
+  assert.equal(await poster.locator('.program-row-title').count(), 0);
+  await choices.getByRole('checkbox', {name:first,exact:true}).check();
+  assert.deepEqual(await poster.locator('.program-row-title').allTextContents(), [first]);
+  await form.getByRole('checkbox', {name:first,exact:true}).uncheck();
+  assert.ok(await form.getByText('Choose at least two films below.').isVisible());
+  await choices.getByRole('checkbox', {name:first,exact:true}).check();
   await form.getByRole('checkbox', {name:second,exact:true}).check();
   await form.getByRole('button', {name:'Move ' + second + ' up'}).click();
   const source = form.locator('[data-slot=films] li').first();
   assert.equal(await source.locator('label span').innerText(), second);
+  assert.equal(await poster.locator('video[poster]').getAttribute('poster'), await source.getAttribute('data-artwork'));
+  assert.deepEqual(await poster.locator('.program-row-title').allTextContents(), [second, first]);
+  assert.ok(await poster.locator('.program-still').first().isVisible());
   const max = Math.min(180, Math.floor(Number(await source.getAttribute('data-duration'))) - 1);
   assert.equal(await previewLength.getAttribute('max'), String(max));
-  assert.equal(await form.locator('.price-fields [data-preview-max]').textContent(), String(max));
   assert.ok(Number(await previewLength.inputValue()) <= max);
-  await form.getByLabel('Rental price (USD)').fill('4');
-  await form.getByLabel('Download purchase').fill('');
-  await form.getByLabel('Free preview (seconds)').fill('4');
+  const programId = await programCard.getAttribute('id');
+  await previewLength.fill('4');
+  await form.getByRole('button', {name:'Save draft'}).click();
+  await page.getByRole('link', {name:'Price', exact:true}).click();
+  await page.waitForLoadState('domcontentloaded');
+  const savePrices = programCard.getByRole('button', {name:'Save prices'});
+  assert.ok(await savePrices.isDisabled());
+  await programCard.getByLabel('Rental price (USD)').fill('4');
+  assert.ok(await savePrices.isEnabled());
+  await programCard.getByLabel('Rental price (USD)').fill('0.990');
+  assert.ok(await savePrices.isDisabled());
+  await programCard.getByLabel('Rental price (USD)').fill('4');
+  await programCard.getByLabel('Purchase (USD)', {exact:true}).fill('');
+  await programCard.getByRole('button', {name:'Save prices'}).click();
+  await programCard.getByRole('link', {name:'Details', exact:true}).click();
   await form.getByRole('button', {name:'Add a new opening video'}).click();
   await page.getByRole('heading', {name:'Add opening video'}).waitFor();
   await page.locator('[name=rightsAccepted]').check();
@@ -831,7 +1115,10 @@ async function checkProgramEditor(page) {
   await page.getByLabel('Video title').fill('Meet the director');
   await page.getByLabel('Video file').setInputFiles({name:'opening.mp4',mimeType:'video/mp4',buffer:await readFile(fixture)});
   await page.getByRole('button', {name:'Add video to program'}).click();
-  await form.waitFor();
+  try { await form.waitFor(); } catch (error) {
+    const status = await page.locator('[data-upload-status], [role=alert]').allTextContents();
+    throw Error(error.message + ' Upload status: ' + status.join(' '));
+  }
   assert.equal(await form.locator('select[name=opening] option:checked').textContent(), 'Meet the director');
   assert.deepEqual(await form.locator('[data-slot]').evaluateAll(slots => slots.map(slot => slot.dataset.slot)), ['opening','films','closing']);
   const intro = await form.locator('select[name=opening]').inputValue();
@@ -846,17 +1133,19 @@ async function checkProgramEditor(page) {
   await form.getByLabel('Opening video', {exact:true}).selectOption(intro);
   await form.getByLabel('Preview video').selectOption({label:'Meet the director'});
   const captions = await page.context().newPage();
-  await captions.goto(new URL('/setup/subtitles/'+intro,page.url()).href);
+  await captions.goto(page.url());
   await uploadSdh(captions);
+  assert.equal(new URL(captions.url()).pathname, '/setup/dashboard');
   await captions.close();
   await form.getByLabel('Opening title in this program').fill('Before the screening');
   await form.getByLabel('Curated by').fill('Maya & Lee');
   const img = await sharp({create:{width:320,height:180,channels:3,background:'#898989'}}).jpeg().toBuffer();
-  await page.getByLabel('Thumbnail image').setInputFiles({name:'program.jpg',mimeType:'image/jpeg',buffer:img});
-  await page.locator('.thumbnail-editor canvas').waitFor();
+  await programCard.getByLabel('Thumbnail image').setInputFiles({name:'program.jpg',mimeType:'image/jpeg',buffer:img});
+  await programCard.locator('.thumbnail-editor canvas').waitFor();
   await page.getByRole('button',{name:'Save thumbnail'}).click();
   await page.getByText('Thumbnail saved.',{exact:true}).waitFor();
-  await form.getByRole('button', {name:'Save and preview'}).click();
+  await checkThumbnailActions(programCard.locator('.thumbnail-editor'));
+  await programCard.getByRole('button', {name:'Save and preview'}).click();
   await page.waitForFunction(() => document.querySelector('video')?.duration === 4);
   await page.locator('video').evaluate(video=>{video.textTracks[0].mode='showing';});
   await page.waitForFunction(()=>document.querySelector('video').textTracks[0]?.cues?.[0]?.endTime === 4);
@@ -865,10 +1154,34 @@ async function checkProgramEditor(page) {
   assert.match(await entry.locator('.program-runtime').innerText(), /^Opening · /);
   assert.equal(await page.locator('.private-lineup details').count(),0);
   await page.getByRole('link',{name:'Back to program'}).click();
-  await form.getByLabel('I own these videos', {exact:false}).check();
-  await form.getByRole('button',{name:'Publish program',exact:true}).click();
+  await page.waitForLoadState('domcontentloaded');
+  assert.ok(await saveDraft.isDisabled());
+  const actions = programCard.locator('.title-actions');
+  const tops = await actions.locator('a:visible,button:visible').evaluateAll(items => items.map(i=>i.offsetTop));
+  assert.equal(tops.length, 3);
+  assert.equal(new Set(tops).size, 1);
+  const rights = form.locator('[name=rightsAccepted]');
+  const help = await rights.getAttribute('aria-describedby');
+  await publish.click();
+  assert.ok(await rights.evaluate(input => input === document.activeElement));
+  assert.equal(await rights.getAttribute('aria-invalid'), 'true');
+  const warning = form.getByRole('alert');
+  assert.match(await warning.textContent(), /permission/);
+  assert.equal(await rights.getAttribute('aria-describedby'), await warning.getAttribute('id'));
+  await programCard.getByLabel('Poster template').selectOption('broadside');
+  assert.ok(await saveDraft.isEnabled());
+  await programCard.getByLabel('Poster template').selectOption('marquee');
+  assert.ok(await saveDraft.isDisabled());
+  await rights.check();
+  assert.equal(await rights.getAttribute('aria-invalid'), null);
+  assert.equal(await rights.getAttribute('aria-describedby'), help);
+  assert.equal(await warning.count(), 0);
+  assert.ok(await saveDraft.isEnabled());
+  await programCard.getByRole('button',{name:'Publish program',exact:true}).click();
   const card = page.locator('#programs details.dashboard-film').first();
   await card.getByRole('heading',{name:'Embed this program'}).waitFor();
+  await page.waitForLoadState('domcontentloaded');
+  assert.ok(await card.getByRole('button',{name:'Publish changes'}).isDisabled());
   for (const header of [page.locator('#films .dashboard-film > summary').first(), card.locator(':scope > summary')]) {
     await header.hover();
     const corners = await header.evaluate(el => {
@@ -883,7 +1196,11 @@ async function checkProgramEditor(page) {
   const preview = card.locator('.film-sharing iframe');
   assert.deepEqual(new URL(await preview.getAttribute('src')).searchParams.get('show').split(','), ['synopsis','byline','credits','message']);
   const posterStyle = card.getByLabel('Poster style');
-  assert.equal(await posterStyle.inputValue(), 'broadside');
+  assert.equal(await posterStyle.inputValue(), 'marquee');
+  const withoutOverrides = new URL(await preview.getAttribute('src'));
+  withoutOverrides.search = '';
+  assert.match(await (await page.request.get(withoutOverrides.href)).text(), /data-poster="marquee"/);
+  await posterStyle.selectOption('broadside');
   const programFrame = preview.contentFrame();
   await programFrame.locator('body[data-poster=broadside] .poster-head #film-title').waitFor();
   await programFrame.getByText('Curated by Maya & Lee', {exact:true}).waitFor();
@@ -900,10 +1217,16 @@ async function checkProgramEditor(page) {
   };
   const pricing = card.getByRole('complementary',{name:'Unpublished pricing'});
   assert.equal(await publishedBuy(),'');
-  await card.getByRole('link',{name:'Edit program'}).click();
-  await form.getByLabel('Download purchase').fill('10');
-  await form.getByRole('button',{name:'Save draft',exact:true}).click();
-  await page.getByRole('link',{name:'Back to Dashboard'}).click();
+  await checkTabPosition(page, card.locator('.film-navigation'), 'Screening Links', 390);
+  assert.ok(await card.getByLabel('Link name').isVisible());
+  assert.equal(await card.getByRole('heading',{name:'Screening links',exact:true}).count(),0);
+  await checkTabPosition(page, card.locator('.film-navigation'), 'Price', 1280);
+  const purchase = card.getByLabel('Purchase (USD)', {exact:true});
+  const weight = field => field.evaluate(el => getComputedStyle(el.labels[0]).fontWeight);
+  assert.equal(await weight(purchase), await weight(card.getByLabel('Rental price (USD)')));
+  await purchase.fill('10');
+  await card.getByRole('button',{name:'Save prices'}).click();
+  await card.getByRole('link',{name:'Details',exact:true}).click();
   await pricing.waitFor();
   assert.equal(await pricing.locator('p').first().innerText(),'Published Rent $4.00 for 48 hours');
   assert.match(await pricing.locator('p').nth(1).innerText(),/Buy for \$10\.00 with ZIP download/);
@@ -911,11 +1234,11 @@ async function checkProgramEditor(page) {
   await pricing.getByRole('link',{name:'Preview saved draft'}).click();
   await page.getByText(/Buy for \$10\.00 with ZIP download/).waitFor();
   await page.getByRole('link',{name:'Back to program'}).click();
-  await form.getByRole('button',{name:'Publish changes'}).click();
+  await programCard.getByRole('button',{name:'Publish changes'}).click();
   await card.getByRole('heading',{name:'Published embed preview'}).waitFor();
   assert.equal(await publishedBuy(),'1000','an existing embed gets the published download price');
   assert.equal(await pricing.count(),0,'no pending prices after publication');
-  for (const input of await card.getByRole('checkbox').all()) await input.uncheck();
+  for (const input of await card.locator('.film-sharing').getByRole('checkbox').all()) await input.uncheck();
   await checkFieldHelp(card);
   assert.match(await card.getByLabel('Embed code').inputValue(),/show=none/);
   for (const width of [320, 1024]) {
@@ -924,7 +1247,7 @@ async function checkProgramEditor(page) {
   }
   assert.equal(await page.locator('#films .film-title').allTextContents().then(names => names.includes('Meet the director')), false);
   await page.getByRole('button',{name:'Add a film',exact:true}).waitFor();
-  await card.getByRole('link',{name:'Edit program'}).click();
+  assert.equal(await card.getByRole('link',{name:'Edit program'}).count(), 0);
   assert.equal(await form.getByLabel('Opening title in this program').inputValue(), 'Before the screening');
   await form.getByRole('button',{name:'Replace opening video'}).click();
   await page.locator('[name=rightsAccepted]').check();
@@ -940,10 +1263,10 @@ async function checkProgramEditor(page) {
   assert.equal(await form.getByLabel('Opening video',{exact:true}).inputValue(),'');
   assert.equal(await form.getByLabel('Preview video').inputValue(),'');
   assert.equal(await form.getByLabel('Opening video',{exact:true}).locator('option').filter({hasText:'Replacement introduction'}).count(),0);
-  await page.getByRole('link',{name:'Back to Dashboard'}).click();
   await card.locator(':scope > summary').filter({hasText:'Published'}).waitFor();
   await card.getByRole('button',{name:'Unpublish program'}).click();
   await card.getByText(/Draft · 2 films/).waitFor();
+  await checkArchive(page, programId, 'program');
   report.programEditor = { orderedFilms:2, privateOpeningUpload:true, renameReplaceRemove:true, roundedHover:true, privatePreviewSeconds:4, programArtwork:true, publishedAndWithdrawn:true };
 }
 
@@ -980,6 +1303,7 @@ try {
   const generated = spawnSync(process.execPath, ['scripts/fixture.js', fixture], { stdio: 'pipe' });
   assert.equal(generated.status, 0, 'Generate the synthetic clip using FFmpeg');
   const env = { STRIPE_CONNECT_SECRET_KEY: 'sk_test_localfixture', RESEND_API_KEY: 'fixture',
+    CLOUDFLARE_OAUTH_CLIENT_ID: 'reporting-client', CLOUDFLARE_OAUTH_CLIENT_SECRET: 'reporting-secret',
     STREAM_RECOVERY_FROM: 'workspace@example.test', STREAM_TURNSTILE_SITE_KEY: 'fixture', STREAM_TURNSTILE_SECRET_KEY: 'fixture' };
   const artwork = thumbnailBucket();
   const movies = filmUploadBucket();
@@ -993,6 +1317,25 @@ try {
       (hasMore ? '<NextContinuationToken>next-page</NextContinuationToken>' : '') + '</ListBucketResult>');
   },
     directory: path.join(temporary, 'state'), stripe, env,
+    async reportFetch(url, options) {
+      const path = new URL(url).pathname;
+      if (path === '/oauth2/token') return Response.json({
+        access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600, token_type: 'Bearer'
+      });
+      if (path === '/oauth2/revoke') return new Response(null);
+      if (path.endsWith('/payment-methods') && options.headers.Authorization === 'Bearer sample-billing')
+        return Response.json({ success: true, result: [{ default: true }] });
+      if (path.endsWith('/billable-usage') && options.headers.Authorization === 'Bearer sample-billing')
+        return Response.json({ success: true, result: [
+          { ServiceName: 'R2 Storage', ConsumedQuantity: 8.2, ConsumedUnit: 'GB-month' },
+          { ServiceName: 'R2 Class A', ConsumedQuantity: 820000, ConsumedUnit: 'requests' },
+          { ServiceName: 'R2 Class B', ConsumedQuantity: 320000, ConsumedUnit: 'requests' }
+        ].map(item => ({ ...item, BillingCurrency: 'USD', BilledCost: 0 })) });
+      if (path.endsWith('/r2/metrics')) return Response.json({
+        success: true, result: { standard: { published: { payloadSize: 12e9 } } }
+      });
+      return new Response(null, { status: 403 });
+    },
     verifyChallenge: async (_req, _env, token, {action}) => token === 'fixture-' + action ? {ok:true} : {ok:false,status:400},
     mailFetch: async (_url, req) => { emails.push(JSON.parse(req.body)); return new Response('{}'); },
     async resolveBucket({ bucketUrl: location, privateConfirmed, tokenValue, accessKeyId, secretAccessKey, uploadConsent, storageAccess }) {
@@ -1045,8 +1388,21 @@ try {
     stripe.existingOAuth = mode !== 'reuse';
     const context = await browser.newContext({ viewport: first ? { width: 390, height: 844 } : { width: 1240, height: 850 } });
     try {
-      await context.route('**/*', route => {
+      await context.route('**/*', async route => {
         const url = new URL(route.request().url());
+        // Playwright routes the first request of a redirect chain only.
+        // Capture the 303 at Stream so the browser never contacts Cloudflare.
+        if (url.origin === origin && url.pathname === '/setup/r2/billing' &&
+            new URLSearchParams(route.request().postData()).get('action') === 'connect') {
+          const response = await route.fetch({ maxRedirects: 0 });
+          assert.equal(response.status(), 303);
+          const consent = new URL(response.headers().location);
+          assert.equal(consent.origin + consent.pathname, 'https://dash.cloudflare.com/oauth2/auth');
+          const callback = new URL(consent.searchParams.get('redirect_uri'));
+          callback.searchParams.set('state', consent.searchParams.get('state'));
+          callback.searchParams.set('code', 'fixture-code');
+          return route.fulfill({ contentType: 'text/html', body: '<a href="' + callback.href + '">Approve access</a>' });
+        }
         if (url.href === 'https://challenges.cloudflare.com/turnstile/v0/api.js') {
           return route.fulfill({contentType:'text/javascript', body:`{ const widget = document.querySelector('.cf-turnstile');
             const field = document.createElement('input'); field.type='hidden'; field.name='cf-turnstile-response';
@@ -1106,12 +1462,69 @@ try {
         assert.equal(new URL(page.url()).pathname, '/setup/settings');
         assert.deepEqual(await page.locator('.workspace-nav .tab-bar a').allTextContents(), ['Dashboard', 'Settings']);
         report.pricing = { publicFaq: true, settingsDeepLinks: true, oldSetupLink: true };
+        await checkSettingsFocus(page);
       }
+      if (mode === 'reuse') delete env.CLOUDFLARE_OAUTH_CLIENT_ID;
       if (storage === 'existing') await connectBucket(page, mode === 'reuse' ? 'selected keys' : 'manual', mode === 'existing');
+      if (mode === 'reuse') {
+        const panel = page.locator('#storage .billing-report');
+        const template = new URL(await panel.getByRole('link', { name: 'Create a reporting token in Cloudflare' }).getAttribute('href'));
+        assert.equal(template.host, 'dash.cloudflare.com');
+        assert.deepEqual(JSON.parse(template.searchParams.get('permissionGroupKeys')), [
+          { key: 'billing', type: 'read' }, { key: 'account_analytics', type: 'read' }
+        ]);
+        await panel.getByLabel('Reporting token').fill('unverified-token');
+        await panel.getByRole('button', { name: 'Verify and connect' }).click();
+        await panel.getByText(/couldn't verify billing access/).waitFor();
+        assert.equal(await panel.getByLabel('Reporting token').inputValue(), '');
+        await panel.getByLabel('Reporting token').fill('sample-billing');
+        await panel.getByRole('button', { name: 'Verify and connect' }).click();
+        await panel.getByText(/Primary payment method on file/).waitFor();
+        await panel.getByRole('button', { name: 'Disconnect reporting' }).click();
+        await panel.getByRole('link', { name: 'Set up reporting' }).waitFor();
+        env.CLOUDFLARE_OAUTH_CLIENT_ID = 'reporting-client';
+        report.cloudflareTokenGuide = true;
+      }
       const previewWithoutPayments = mode === 'new' && storage === 'existing';
       if (!previewWithoutPayments) await finishStripe(page, mode, first);
       if (storage === 'new') await connectBucket(page, 'token', first);
-      if (first) await replaceBucketKey(page, owner);
+      if (first) {
+        const panel = page.locator('#storage .billing-report');
+        assert.equal(await panel.locator('input[type=password]').count(), 0);
+        await panel.getByRole('button', { name: 'Connect with Cloudflare' }).click();
+        await page.getByRole('link', { name: 'Approve access' }).click();
+        await panel.getByText('12 GB', { exact: true }).waitFor();
+        await panel.getByLabel('Reporting token').waitFor();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await panel.getByRole('link', { name: 'Skip for now' }).click();
+        await panel.getByRole('button', { name: 'Check usage' }).click();
+        await panel.getByRole('link', { name: 'Add billing details' }).click();
+        await page.waitForLoadState('domcontentloaded');
+        await panel.getByLabel('Reporting token').fill('sample-billing');
+        await panel.getByRole('button', { name: 'Verify and connect' }).click();
+        await panel.getByText(/Primary payment method on file/).waitFor();
+        assert.ok(!(await page.content()).includes('sample-billing'));
+        await panel.getByRole('button', { name: 'Refresh report' }).click();
+        await panel.getByRole('progressbar', { name: 'Storage this period' }).waitFor();
+        assert.equal(await panel.getByRole('progressbar').count(), 3);
+        assert.equal(await panel.getByText(/Approaching allowance/).count(), 1);
+        const originalSize = page.viewportSize();
+        for (const width of [1280, 390, 320]) {
+          await page.setViewportSize({ ...originalSize, width });
+          const usage = await panel.locator('.account-usage').boundingBox();
+          const costs = await panel.locator('.monthly-costs').boundingBox();
+          assert.ok(width === 1280 ? costs.x >= usage.x + usage.width : costs.y >= usage.y + usage.height);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        }
+        await page.setViewportSize(originalSize);
+        await panel.getByRole('link', { name: 'Replace reporting token' }).click();
+        await panel.getByLabel('Reporting token').waitFor();
+        await panel.getByRole('link', { name: 'Cancel' }).click();
+        await panel.getByRole('button', { name: 'Disconnect reporting' }).click();
+        await panel.getByRole('button', { name: 'Connect with Cloudflare' }).waitFor();
+        report.cloudflareReporting = true;
+        await replaceBucketKey(page, owner);
+      }
       const privatePath = await registerFilm(page, first, origin, owner);
       if (previewWithoutPayments) {
         await openSection(page, 'payments');
@@ -1122,21 +1535,81 @@ try {
       const filmRow = page.locator('details.dashboard-film');
       if (!await filmRow.evaluate(el => el.open)) await filmRow.locator('summary').first().click();
       if (first) {
-        await page.getByRole('link',{name:'Manage SRT subtitles'}).click();
+        const template = filmRow.getByLabel('Poster template', { exact: true });
+        const title = filmRow.getByLabel('Film title', { exact: true });
+        const original = await title.inputValue();
+        const saveDetails = filmRow.getByRole('button', {name:'Save film details'});
+        assert.ok(await saveDetails.isDisabled());
+        await title.fill('');
+        await filmRow.getByRole('button', {name:'Publish film', exact:true}).click();
+        assert.ok(await title.evaluate(field => field === document.activeElement && field.validity.valueMissing));
+        await title.fill(original);
+        assert.ok(await saveDetails.isDisabled());
+        await title.selectText();
+        await title.press('ArrowRight');
+        await title.press('Backspace');
+        assert.equal(await title.inputValue(), original.slice(0, -1));
+        assert.ok(await saveDetails.isEnabled());
+        await title.pressSequentially(original.at(-1));
+        assert.equal(await title.inputValue(), original);
+        assert.ok(await saveDetails.isDisabled());
+        await title.press('Backspace');
+        await title.press('ControlOrMeta+z');
+        assert.equal(await title.inputValue(), original);
+        assert.ok(await saveDetails.isDisabled());
+        assert.equal(await template.inputValue(), 'marquee');
+        await template.selectOption('broadside');
+        assert.ok(await saveDetails.isEnabled());
+        await title.fill('Temporary title');
+        await template.selectOption('marquee');
+        assert.ok(await saveDetails.isEnabled(), 'Another detail is still edited');
+        await title.fill(original);
+        assert.ok(await saveDetails.isDisabled());
+        const renamed = 'Projection test & new title';
+        await title.fill(renamed);
+        await filmRow.frameLocator('.poster-preview').locator('#film-title').filter({ hasText: renamed }).waitFor();
+        assert.equal(await filmRow.locator('summary .film-title').textContent(), original);
+        await template.selectOption('marquee');
+        // Wait for the saved dashboard title before testing persistence across a reload.
+        await saveDetails.click();
+        await filmRow.locator('summary .film-title').filter({hasText:renamed}).waitFor();
+        await page.waitForLoadState('load');
+        await page.reload();
+        assert.equal(await title.inputValue(), renamed);
+        assert.equal(await filmRow.locator('summary .film-title').textContent(), renamed);
+        await title.fill(original);
+        assert.equal(await template.inputValue(), 'marquee');
+        await template.selectOption('broadside');
+        await saveDetails.click();
+        await filmRow.locator('summary .film-title').filter({hasText:original}).waitFor();
         await uploadSdh(page);
+        assert.ok(await filmRow.getByText('Subtitles saved.', {exact:true}).isVisible());
         await openSection(page,'coupons');
-        const create = page.locator('#coupons form').last();
+        const create = page.getByRole('form', { name: 'New coupon' });
         await create.getByLabel('Code',{exact:true}).fill('FEST100');
         await create.getByLabel('Discount value').fill('100');
         await create.getByRole('combobox',{name:/^Title/}).selectOption(privatePath.split('/').pop());
-        await create.getByRole('button',{name:'Create coupon'}).click();
-        const saved = page.locator('#coupons details').filter({hasText:'FEST100'});
-        await saved.locator('summary').click();
+        await create.getByRole('button',{name:'Add coupon'}).click();
+        const saved = page.getByRole('form', { name: 'FEST100' });
+        await saved.getByText('0 used or reserved', { exact: true }).waitFor();
+        await page.waitForLoadState('domcontentloaded');
+        assert.equal(await saved.getByRole('progressbar').count(), 0);
+        assert.ok(await saved.getByRole('button',{name:'Save changes'}).isDisabled());
         await saved.getByLabel('Maximum uses',{exact:false}).fill('3');
         await saved.getByRole('button',{name:'Save changes'}).click();
-        await saved.locator('summary').click();
         assert.equal(await saved.getByLabel('Maximum uses',{exact:false}).inputValue(),'3');
-        await saved.getByRole('button',{name:'Delete coupon'}).click();
+        const meter = saved.getByRole('progressbar', { name: 'Uses for FEST100' });
+        assert.equal(await meter.getAttribute('aria-valuetext'), '0 of 3 used or reserved');
+        const couponSize = page.viewportSize();
+        for (const width of [1280, 390, 320]) {
+          await page.setViewportSize({ ...couponSize, width });
+          const discount = await saved.locator('.coupon-fields').boundingBox();
+          const limits = await saved.getByRole('group', { name: 'Optional limits' }).boundingBox();
+          assert.ok(width === 1280 ? limits.x >= discount.x + discount.width : limits.y >= discount.y + discount.height);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        }
+        await page.setViewportSize(couponSize);
+        await saved.getByRole('button',{name:'Remove coupon'}).click();
         await page.waitForURL('**/setup/settings?section=coupons#coupons');
         await saved.waitFor({state:'detached'});
         await openWorkspace(page,'Dashboard');
@@ -1190,6 +1663,11 @@ try {
         await summary.press('Enter');
         assert.equal(await credits.inputValue(), 'Directed by <Ada>');
         await page.getByRole('textbox', { name: 'Synopsis', exact: true }).fill('A short film.');
+        const draftPoster = page.frameLocator('.poster-preview');
+        await draftPoster.locator('.film-synopsis').getByText('A short film.').waitFor();
+        await checkPosterWorkspace(page, page.locator('details.dashboard-film[open] .poster-workspace'));
+        const draftMarkup = await draftPoster.locator('.details .film-info').innerHTML();
+        const draftMasthead = await draftPoster.locator('.poster-head').innerHTML();
         await page.getByRole('button', { name: 'Save film details' }).click();
         await page.getByRole('button', { name: 'Publish film' }).click();
         const code = page.getByLabel('Embed code');
@@ -1197,7 +1675,13 @@ try {
         const sharing = page.locator('.film-sharing');
         const frame = sharing.frameLocator('iframe');
         const publicUrl = env.STREAM_VIEWER_ORIGIN + '/embed/' + privatePath.split('/').pop();
+        assert.deepEqual(new URL(await sharing.locator('iframe').getAttribute('src')).searchParams.get('show').split(','), ['synopsis','credits']);
+        assert.equal(await frame.locator('.details .film-info').innerHTML(), draftMarkup);
+        assert.equal(await frame.locator('.poster-head').innerHTML(), draftMasthead);
         await checkThumbnails(page, publicUrl, artwork);
+        await sharing.getByRole('checkbox', {name:'Credits'}).uncheck();
+        await sharing.getByRole('checkbox', {name:'Synopsis'}).uncheck();
+        await frame.locator('.film-info').waitFor({state:'detached'});
         assert.equal(await sharing.locator('iframe').getAttribute('src'), publicUrl + '?poster=broadside');
         assert.equal(await frame.locator('.film-info').count(), 0);
         const blankField = sharing.getByRole('checkbox', { name: 'Filmmaker message' });
@@ -1242,6 +1726,10 @@ try {
         await frame.getByText('Mesa & Co.', {exact:true}).waitFor();
         assert.deepEqual(await frame.locator('.credit-role').allTextContents(), ['Desert field recordings','Camera and sound by']);
         assert.deepEqual(await rows.locator('input[name=creditName]').evaluateAll(inputs => inputs.map(i => i.value)), ['Mesa & Co.','Bea']);
+        await rows.first().getByRole('button', {name:'Move credit down'}).click();
+        assert.ok(await filmRow.getByRole('button', {name:'Save film details'}).isEnabled());
+        await rows.last().getByRole('button', {name:'Move credit up'}).click();
+        assert.ok(await filmRow.getByRole('button', {name:'Save film details'}).isDisabled());
         assert.equal(await sharing.locator('iframe').getAttribute('src'), embedUrl);
         await sharing.getByRole('checkbox', {name:'A film by'}).check();
         await frame.getByText('A film by Ada & Jo', {exact:true}).waitFor();
@@ -1265,6 +1753,7 @@ try {
           await copies.nth(1).contentFrame().getByRole('heading', { name: 'Projection test <first cut>' }).waitFor();
           assert.equal(await copies.nth(1).contentFrame().locator('.film-info').count(), 0);
         } finally { await host.close(); }
+        await checkTabPosition(page, page.locator('.film-navigation'), 'Price', 1280);
         const editor = page.getByRole('form', { name: 'Edit prices and playback for Projection test <first cut>' });
         for (const [width, columns] of [[320, 2], [390, 2], [1024, 4]]) {
           await page.setViewportSize({ width, height: 844 });
@@ -1275,27 +1764,31 @@ try {
           assert.equal(new Set(bounds.map(box => box.y)).size, 4 / columns);
           assert.equal(bounds[0].y, bounds[1].y, 'Keep rental price and duration together');
           const fieldset = await editor.getByRole('group').boundingBox();
-          const save = await editor.getByRole('button', { name: 'Save settings' }).boundingBox();
-          const share = await page.getByRole('link', { name: 'Open public player' }).boundingBox();
+          const save = await editor.getByRole('button', { name: 'Save prices' }).boundingBox();
+          assert.equal(await page.getByRole('link', { name: 'Open public player' }).count(), 0);
           assert.ok(save.y - (fieldset.y + fieldset.height) >= 12);
-          assert.ok(share.y - (save.y + save.height) >= 16);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         }
         await page.getByLabel('Free preview (seconds)').fill('0');
+        await editor.getByLabel('Rental price (USD)').fill('2.00');
         await page.getByLabel('Rental duration (hours)').fill('12');
-        const savedDashboard = origin + '/setup/dashboard#' + privatePath.split('/').pop();
+        const filmId = privatePath.split('/').pop();
+        const savedDashboard = origin + '/setup/dashboard?film=' + filmId + '&tab=price#' + filmId;
         await Promise.all([
           page.waitForURL(savedDashboard, { waitUntil: 'load' }),
-          page.getByRole('button', { name: 'Save settings' }).click()
+          page.getByRole('button', { name: 'Save prices' }).click()
         ]);
         await page.reload();
         assert.equal(await editor.getByLabel('Free preview (seconds)').inputValue(), '0');
         assert.equal(await editor.getByLabel('Rental duration (hours)').inputValue(), '12');
+        await checkRevenueChart(context, origin, setup.store, catalog.get(filmId));
+        await page.locator('.film-navigation').getByRole('link', { name: 'Details', exact: true }).click();
         await page.getByRole('button', { name: 'Unpublish film' }).click();
         await page.getByRole('button', { name: 'Publish film' }).waitFor();
         assert.equal(await page.getByLabel('Embed code').count(), 0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        report.filmmakerDashboard = 'create film, private preview, publish, copy independent embed selections, update saved details, change prices, unpublish';
+        await checkArchive(page, filmId, 'film');
+        report.filmmakerDashboard = 'create film, private preview, publish, copy independent embed selections, update saved details, change prices, unpublish, archive, restore privately';
         await checkFilmUpload(page, movies);
         await checkProgramEditor(page);
       }

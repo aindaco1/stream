@@ -85,7 +85,7 @@ export function createCardForm(stripe, order, onSubmit, complete, viewingAddress
   }
 
   function loadError() {
-    if (!destroyed) feedback('The payment fields could not load. Go back to the film and reopen checkout.');
+    if (!destroyed) feedback('The payment form didn\'t load. Go back to the film and open checkout again.');
   }
 
   async function submit(event) {
@@ -111,7 +111,7 @@ export function createCardForm(stripe, order, onSubmit, complete, viewingAddress
       } else throw new Error('Payment unavailable');
     } catch {
       if (!destroyed) {
-        feedback('Confirmation was interrupted. Check payment before trying again.');
+        feedback('We couldn\'t confirm whether your payment went through. Choose Check payment before trying again.');
         errorBox.focus();
         interrupted();
       }

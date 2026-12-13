@@ -1,14 +1,15 @@
-const form = document.querySelector('.program-editor');
+import { lineupSummary } from './film-embed.js';
+import { watchSave } from './save-state.js';
 
-if (form) {
-  const library = form.querySelector('[data-slot=films] ol');
-  const choices = form.querySelector('.program-choices');
-  const available = choices.querySelector('ul');
+for (const form of document.querySelectorAll('.program-editor')) {
+  const library = form.querySelector('[data-slot=films]');
+  const available = form.querySelector('.program-choices');
   const rows = () => [...form.querySelectorAll('.program-library li')];
   const checkbox = row => row.querySelector('input');
   const chosen = () => [...library.children];
   const { opening, closing, previewFilmId, rightsAccepted } = form.elements;
   const runtime = form.querySelector('[data-runtime]');
+  const emptyOrder = form.querySelector('[data-empty-order]');
   const previewSeconds = form.elements.previewSeconds;
   function refresh() {
     const lineup = chosen();
@@ -18,14 +19,13 @@ if (form) {
       const input = checkbox(row);
       row.hidden = input.disabled = extras.has(row.dataset.id);
       const controls = row.querySelector('.lineup-moves');
-      controls.hidden = !input.checked;
-      row.draggable = input.checked;
+      controls.hidden = !input.checked || lineup.length < 2;
+      row.draggable = !controls.hidden;
       const [before, after] = controls.querySelectorAll('button');
       before.disabled = row === lineup[0];
       after.disabled = row === lineup.at(-1);
     }
-    form.querySelector('[data-empty-order]').hidden = Boolean(lineup.length);
-    choices.hidden = Boolean(available && !available.querySelector('li:not([hidden])'));
+    emptyOrder.hidden = Boolean(lineup.length);
     for (const [menu, other] of [[opening, closing], [closing, opening]]) {
       const role = menu.name, slot = menu.closest('[data-slot]');
       const input = form.elements[role + 'Title'], titleFor = form.elements[role + 'TitleFor'];
@@ -42,13 +42,12 @@ if (form) {
     if (previewFilmId.selectedOptions[0]?.disabled) previewFilmId.value = '';
     const source = previewFilmId.value ? previewFilmId.selectedOptions[0] : lineup[0];
     const max = Number((source ?? previewFilmId.options[0]).dataset.previewMax);
-    form.querySelector('.price-fields [data-preview-max]').textContent = String(max);
     previewSeconds.max = String(max);
     if (Number(previewSeconds.value) > max) previewSeconds.value = String(max);
     const seconds = Math.round([...lineup, opening.selectedOptions[0], closing.selectedOptions[0]]
       .reduce((sum, item) => sum + Number(item?.dataset.duration || 0), 0));
-    runtime.textContent = lineup.length + (lineup.length === 1 ? ' film' : ' films') + ' · ' +
-      Math.floor(seconds / 60) + ' min ' + seconds % 60 + ' sec total';
+    form.dispatchEvent(new Event('lineupchange'));
+    runtime.textContent = lineupSummary(lineup.length, seconds);
   }
   function changeLineup() {
     rightsAccepted.checked = false;
@@ -92,4 +91,65 @@ if (form) {
   previewFilmId.addEventListener('change', refresh);
   for (const menu of [opening, closing]) menu.addEventListener('change', changeLineup);
   refresh();
+
+  const actions = form.closest('.dashboard-film').querySelector('.title-actions');
+  const preview = actions.querySelector('[data-private-preview]');
+  const savePreview = actions.querySelector('[value=preview]');
+  const publish = actions.querySelector('[value=publish]');
+  const { update } = watchSave(form.querySelector('[value=save]'), {
+    onChange(edited) {
+      if (preview) preview.hidden = edited;
+      savePreview.hidden = savePreview.disabled = !edited;
+      publish.disabled = !edited && form.hasAttribute('data-current');
+    }
+  });
+  form.addEventListener('lineupchange', update);
+
+  // Incomplete lineups are valid drafts. Only publishing requires rights.
+  const warning = document.createElement('p');
+  warning.className = 'feedback error';
+  warning.id = form.id + '-warning';
+  warning.setAttribute('role', 'alert');
+  let invalid, priorDescription;
+  function clearWarning() {
+    if (!invalid) return;
+    invalid.removeAttribute('aria-invalid');
+    if (priorDescription) invalid.setAttribute('aria-describedby', priorDescription);
+    else invalid.removeAttribute('aria-describedby');
+    warning.remove();
+    emptyOrder.hidden = Boolean(chosen().length);
+    invalid = null;
+  }
+  form.addEventListener('input', clearWarning);
+  form.addEventListener('lineupchange', clearWarning);
+  form.addEventListener('submit', event => {
+    const action = event.submitter?.value;
+    if (action !== 'publish' && action !== 'preview') return;
+    clearWarning();
+    const title = form.elements.title;
+    if (!title.value.trim()) missing(title, 'Enter a program title.');
+    else if (chosen().length < 2) missing(available.querySelector('li:not([hidden]) input') || library,
+      'Choose at least two films. Opening and closing videos don’t count.');
+    else if (action === 'publish' && !rightsAccepted.checked)
+      missing(rightsAccepted, 'Confirm that you have permission to offer every video before publishing.');
+
+    function missing(field, message) {
+      event.preventDefault();
+      if (field === library) field.tabIndex = -1;
+      invalid = field;
+      field.setAttribute('aria-invalid', 'true');
+      // Read the correction on focus even in readers that only count aria-errormessage references.
+      priorDescription = field.getAttribute('aria-describedby');
+      field.setAttribute('aria-describedby', warning.id);
+      warning.textContent = message;
+      if (field.closest('.program-films')) {
+        emptyOrder.hidden = true;
+        available.before(warning);
+      } else {
+        field.closest('.field-pair, .help-heading').after(warning);
+      }
+      field.scrollIntoView({ block: 'center' });
+      field.focus();
+    }
+  });
 }

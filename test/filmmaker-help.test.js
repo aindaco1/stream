@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { filmmakerHome } from '../src/filmmaker-home.js';
+import { privacyPage } from '../src/privacy-policy.js';
 import { renderFilmmakerFaq } from '../src/filmmaker-help.js';
 import { renderSettingsPage, renderStripeCountryForm } from '../src/setup-view.js';
 import { payoutCountryOptions } from '../src/payout-countries.js';
@@ -53,10 +55,31 @@ test('the FAQ explains marketplace tax and separates sandbox testing from live o
   assert.match(faq, /tax on an optional tip is included in the tip amount/);
   assert.match(faq, /99¢ rental with a 10¢ tip came to \$1\.17/);
   assert.match(faq, /uses Stripe Tax with a viewing address/);
-  assert.match(faq, /the viewer’s billing address/);
+  assert.match(faq, /the viewer's billing address/);
   assert.match(faq, /finish verification/);
   assert.match(faq, /picture-in-picture button on the video/);
   assert.match(faq, /test charge can show zero tax/);
   assert.match(faq, /marketplace registrations, filing and remittance/);
   assert.match(faq, /https:\/\/docs\.stripe\.com\/tax\/testing/);
+});
+
+test('public feature links land on the corresponding FAQ sections and explain access limits', () => {
+  const home = filmmakerHome();
+  const faq = renderFilmmakerFaq('live');
+  for (const topic of ['screening-links','vimeo','dashboard-analytics']) {
+    assert.ok(home.includes('href="/faq#' + topic + '"'));
+  }
+  for (const [,id] of home.matchAll(/href="\/faq#([^"]+)"/g)) {
+    assert.equal(faq.split('id="' + id + '"').length, 2, id);
+  }
+  for (const fact of ['without publishing', 'verified recipients', '24 hours', 'Select All', 'separate free allowances'])
+    assert.ok(faq.includes(fact), fact);
+  assert.match(faq, /The storage-only estimate leaves out requests/);
+  assert.match(faq, /A private link lets people watch without paying/);
+  const policy = privacyPage();
+  for (const fact of ['invited addresses', 'link-specific cookie', 'transfer status', 'Disconnect reporting',
+    'After seven days', 'at least ten verified recipients', 'We count days in UTC', 'up to 24 hours', 'expire after 15 minutes',
+    'read-only access', 'We encrypt the reporting credentials', 'We never train AI on your films'])
+    assert.ok(policy.includes(fact),fact);
+  assert.doesNotMatch(privacyPage({viewer:true}), /rel="canonical"/);
 });

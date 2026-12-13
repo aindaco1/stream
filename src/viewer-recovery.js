@@ -75,7 +75,7 @@ export function createViewerRecovery({ store, env = process.env, fetchImpl = fet
       if (!delivery) return;
       const link = origin + '/embed/' + encodeURIComponent(offer.id) + '#restore=' + delivery.code;
       const content = streamLinkEmail({ subject: 'Your Stream access link',
-        message: `Open the player to keep watching “${offer.title}”.`, action: 'Continue watching', link });
+        message: `Use this private link to get back to "${offer.title}".`, action: 'Continue watching', link });
       const payload = { from, to: [delivery.email], ...content };
       // A request gets the same public response for every address. Log delivery
       // failures without an address, film, order, request body or credential.

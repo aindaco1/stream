@@ -10,6 +10,7 @@ import { unpack } from '../src/store-wire.js';
 // Run against workerd and a disposable persistent SQL volume. All provider calls stay inside the harness.
 const root = await mkdtemp(join(tmpdir(), 'stream-worker-tests-'));
 const messages = [];
+const storageReads = [];
 async function bundleWorker(entry) {
   const bundle = join(root, entry);
   // Bundle the deployed entry points without provisioning a media runtime in this test.
@@ -24,6 +25,24 @@ const excerptFixture = await readFile(new URL('../public/market-street-excerpt.m
 const movieFixture = await readFile(new URL('../public/market-street.mp4', import.meta.url));
 const options = {
   outboundService: async (req) => {
+    if (req.url === 'https://dash.cloudflare.com/oauth2/token') {
+      assert.equal((await req.formData()).get('refresh_token'), 'previous-refresh');
+      return Response.json({ token_type: 'Bearer', access_token: 'renewed-usage',
+        refresh_token: 'renewed-refresh', expires_in: 3600 });
+    }
+    if (new URL(req.url).hostname === 'api.cloudflare.com') {
+      const path = new URL(req.url).pathname;
+      const usage = path.includes('/r2/') || path.endsWith('/graphql');
+      assert.equal(req.headers.get('Authorization'), usage ? 'Bearer renewed-usage' : 'Bearer fixture-reporting');
+      storageReads.push(path);
+      if (path.endsWith('/r2/metrics'))
+        return Response.json({ success: true, result: { standard: { published: { payloadSize: 14e9 } } } });
+      if (path.endsWith('/payment-methods'))
+        return Response.json({ success: true, result: [{ default: true }] });
+      if (path.endsWith('/graphql'))
+        return Response.json({ data: { viewer: { accounts: [{ r2StorageAdaptiveGroups: [] }] } } });
+      return new Response(null, { status: 403 });
+    }
     if (req.url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
       const body = await req.json();
       return Response.json({ success: body.response === 'valid' });
@@ -72,6 +91,29 @@ try {
   assert.match(publicPage, /href="\/admin\/sign-up">Sign up for free/);
   assert.doesNotMatch(publicPage, /name="email"|data-sitekey=/);
   assert.match(landing.headers.get('content-security-policy'), /media-src 'self'/);
+  const site = 'https://streamyourfilm.com';
+  const discovery = await mf.dispatchFetch(site + '/robots.txt');
+  assert.match(await discovery.text(), /Sitemap: https:\/\/streamyourfilm\.com\/sitemap\.xml/);
+  const sitemap = await mf.dispatchFetch(site + '/sitemap.xml');
+  assert.match(sitemap.headers.get('content-type'), /application\/xml/);
+  const pages = ['/', '/faq', '/privacy'];
+  assert.deepEqual([...((await sitemap.text()).matchAll(/<loc>(.*?)<\/loc>/g))].map(m => m[1]), pages.map(path => site + path));
+  for (const path of pages) {
+    const res = await mf.dispatchFetch(site + path + '?campaign=sample');
+    assert.equal(res.headers.get('x-robots-tag'), 'index, follow');
+    const page = await res.text();
+    assert.ok(page.includes('rel="canonical" href="' + site + path + '"'));
+    assert.ok(page.includes('property="og:url" content="' + site + path + '"'));
+    assert.equal(page.match(/<h1\b/g)?.length, 1);
+    assert.match(page, /name="description" content="[^"]+"/);
+  }
+  for (const path of ['/setup/admin/header-session', '/setup/faq', '/setup/dashboard', '/admin/sign-in',
+      '/poster-frame', '/example/market-street', '/setup/agreement/pilot-live-v1']) {
+    const res = await mf.dispatchFetch(site + path, {method:'HEAD', redirect:'manual'});
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex', path);
+    assert.match(res.headers.get('cache-control'), /no-store/, path);
+    assert.equal(await res.text(), '');
+  }
   // The mock asset binding, like production, ignores Range and returns the full file.
   const excerpt = 'https://streamyourfilm.com/market-street-excerpt.mp4';
   const probe = await mf.dispatchFetch(excerpt, {headers:{Range:'bytes=0-1'}});
@@ -170,6 +212,7 @@ try {
   assert.match(await (await get('/setup/admin', acookie)).text(), /Platform analytics/);
   await mf.dispose();
   mf = await start('container', { STREAM_WORKSPACE_PHASE: 'full', STRIPE_CONNECT_SECRET_KEY: 'sk_live_fixture',
+    CLOUDFLARE_OAUTH_CLIENT_ID: 'test-client', CLOUDFLARE_OAUTH_CLIENT_SECRET: 'fixture-secret',
     STREAM_SALES_TERRITORIES: 'worldwide' });
   const ns = await mf.getDurableObjectNamespace('STREAM_STORE');
   const ledger = ns.get(ns.idFromName('pilot-live'));
@@ -182,19 +225,41 @@ try {
   const maker = await call('session', cookie.split('=')[1], 'filmmaker');
   const bucket = { accountId: 'a'.repeat(32), bucket: 'test-bucket', jurisdiction: 'default', uploads: true };
   await call('saveBucket', maker.owner, { ...bucket, accessKeyId: 'fixture', secretAccessKey: 'test-secret' });
+  const guide = await (await get('/setup/settings?reporting=token', cookie)).text();
+  assert.match(guide, /Set up automatic reporting/);
+  assert.match(guide, /Create a reporting token in Cloudflare/);
+  await call('saveProvider', maker.owner, 'cf-token', bucket.accountId, 'fixture-reporting');
+  await call('saveProvider', maker.owner, 'cf-usage', bucket.accountId, { expires: 1, refresh: 'previous-refresh' });
+  await call('saveProvider', maker.owner, 'cf-report', bucket.accountId, { checked: 1 });
+  assert.equal((await call('dueReports')).length, 1);
+  assert.equal(await call('providerData', maker.owner, 'cf-token', bucket.accountId), 'fixture-reporting');
+  const worker = await mf.getWorker();
+  await worker.scheduled({ cron: '*/15 * * * *' });
+  assert.equal(await call('reportFailed', maker.owner, bucket.accountId), false);
+  assert.equal(storageReads.length, 6);
+  assert.equal((await call('providerData', maker.owner, 'cf-usage', bucket.accountId)).refresh, 'renewed-refresh');
+  const updated = await (await get('/setup/settings', cookie)).text();
+  assert.match(updated, /14 GB/);
+  assert.match(updated, /Primary payment method on file/);
+  assert.doesNotMatch(updated, /fixture-reporting|renewed-refresh|renewed-usage|fixture-secret/);
+  await ledger.refreshStorageReports();
+  assert.equal(storageReads.length, 6);
+  console.log('Verified automatic R2 reporting and the refresh interval without the media runtime.');
   const id = 'f-' + randomUUID();
-  await call('saveFilm', maker.owner, bucket, { id, title: 'My first film', duration: 30 });
+  await call('saveFilm', maker.owner, bucket, { id, title: 'My first film', revision: 'sample-cut', duration: 30 });
   await call('setFilmPublication', maker.owner, id, true);
   await call('createProgram', maker.owner);
   await call('changeCoupon',maker.owner,{action:'save',code:'WORKER',type:'amount',value:'1',titleId:id,kind:'rent',maxUses:'2'});
   assert.equal((await call('couponForOrder',maker.owner,id,'rent',100,'worker')).amount,0);
   const coupons = await get('/setup/settings?section=coupons',cookie);
-  assert.match(await coupons.text(),/WORKER · 0 used or reserved/);
+  const couponPage = await coupons.text();
+  assert.match(couponPage, /<h2>WORKER<\/h2>/);
+  assert.match(couponPage, /aria-label="Uses for WORKER" aria-valuetext="0 of 2 used or reserved"/);
   const settings = await get('/setup/settings?bucket=change', cookie);
   const settingsPage = await settings.text();
   assert.match(settingsPage, /maker@example.test/);
   assert.match(settingsPage, /Cancel bucket change/);
-  assert.doesNotMatch(settingsPage,/WORKER · 0 used or reserved/);
+  assert.doesNotMatch(settingsPage, /WORKER|action="\/setup\/coupons"/);
   assert.match(settingsPage, /test-bucket/);
   assert.match(settingsPage, /action="\/setup\/stripe\/start"/);
   assert.doesNotMatch(settingsPage, /test-secret/);
@@ -207,9 +272,18 @@ try {
   assert.match(markup, /Untitled program/);
   assert.ok(markup.includes('src="https://watch.streamyourfilm.com/embed/' + id));
   assert.doesNotMatch(markup, /test-secret|test-bucket/);
-  for (const path of ['/setup/dashboard.js', '/setup/film-embed.js', '/setup/thumbnail.js', '/setup/thumbnail-frame.js']) {
+  for (const [section, expected] of [['price', /Leave a price blank/], ['screeners', /Create screening link/], ['analytics', /No viewing data to show with these filters/]]) {
+    const tab = await get('/setup/dashboard?film=' + id + '&tab=' + section, cookie);
+    assert.equal(tab.status, 200);
+    assert.match(await tab.text(), expected);
+  }
+  for (const path of ['/setup/dashboard.js', '/setup/save-state.js', '/setup/film-embed.js', '/setup/thumbnail.js', '/setup/thumbnail-frame.js', '/setup/poster-preview.js', '/setup/poster-display.js', '/setup/program-player.js', '/program-lineup.css']) {
     assert.equal(await (await get(path, cookie)).text(), 'asset');
   }
+  const posterFrame = await get('/poster-frame');
+  assert.equal(posterFrame.status, 200);
+  assert.match(posterFrame.headers.get('content-security-policy'), /frame-ancestors 'self'/);
+  assert.match(await posterFrame.text(), /src="\/setup\/poster-display.js"/);
   const refresh = token => mf.dispatchFetch(origin + '/setup/dashboard', { headers: { cookie, 'X-Stream-Analytics': token } });
   assert.equal((await refresh('old')).status, 401);
   const fragment = await refresh(maker.csrf);

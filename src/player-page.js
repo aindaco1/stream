@@ -1,31 +1,27 @@
-import { escapeHtml, filmByline, renderFilmInfo, selectedFields } from './film-embed.js';
-import { formatDuration } from './offer-fields.js';
+import { escapeHtml, renderPosterParts, selectedFields } from './film-embed.js';
 import { exampleTitle, examplePrices } from './example-checkout.js';
 import { siteIcons } from './site-frame.js';
 
-export function renderPlayer(template, { published, style, fields, program, posterUrl, previewSeconds, payable, checkout, recovery, mode, example = false }) {
+export function renderPlayer(template, { published, style, fields, program, posterUrl, previewSeconds, payable, checkout, recovery, mode, example = false, editor = false }) {
   const title = escapeHtml(published?.title || 'Private screening');
-  const heading = `<h1 id="film-title">${title}</h1>`;
-  const byline = program ? '' : filmByline(published?.info, fields);
-  const runtime = program ? '<p id="program-summary" hidden></p>' : `<span>${escapeHtml(formatDuration(published?.duration))}</span>`;
   const description = published?.info?.synopsis && fields.some(field => field.name === 'synopsis')
     ? published.info.synopsis : published ? `Watch ${published.title} in the filmmaker’s Stream player.` : 'Private screening.';
   const values = {
-    siteIcons, paymentMode: mode, playerScript: example ? '/play-excerpt.js' : '/app.js',
+    siteIcons, paymentMode: mode, playerScript: editor ? '/setup/poster-display.js' : example ? '/play-excerpt.js' : '/app.js',
     title, description: escapeHtml(description), style, poster: posterUrl ? ` poster="${escapeHtml(posterUrl)}"` : '',
     downloadControl: example ? '<a id="example-download" href="/example/market-street/film.mp4" download="A Trip Down Market Street.mp4">Download the film (MP4, 18.4 MB)</a>'
       : '<form id="download" method="post"><input type="hidden" name="receipt"><button>Download film</button></form>',
     exampleOffers: example ? '<button type="button" id="example-offers" class="secondary" disabled>See rental and download options</button>' : '',
     previewSource: example ? ' src="/market-street-excerpt.mp4"' : '',
-    masthead: `<header class="poster-head"><div class="poster-imprint"><span id="poster-byline"${byline ? '' : ' hidden'}>${escapeHtml(byline)}</span>${runtime}</div>${style === 'broadside' ? heading : ''}</header>`,
-    detailsTitle: style === 'marquee' ? heading : '', filmInfo: renderFilmInfo(published?.info, fields),
-    programStyles: program ? '<link rel="stylesheet" href="/program-lineup.css">' : '',
+    ...renderPosterParts(published, fields, style, program),
+    programStyles: program || editor ? '<link rel="stylesheet" href="/program-lineup.css">' : '',
     program: program ? escapeHtml(JSON.stringify(program)) : '',
     checkout: String(payable), salesTerritory: escapeHtml(checkout?.salesTerritory ?? ''),
     manualNm: String(payable && checkout?.manualNmEnabled === true), preview: published ? previewSeconds ?? 10 : 0,
     emailRecovery: String(Boolean(recovery && payable)), published: String(Boolean(published)),
     couponField: payable && !example ? '<details id="coupon-choice"><summary>Have a coupon?</summary><label>Coupon code<input id="coupon-code" type="text" maxlength="40" autocapitalize="characters" autocomplete="off" spellcheck="false"></label></details>' : '',
-    watermarkNotice: published?.screenerWatermark && published.prices?.rent ? '<p>This rental briefly displays a code linked to your order.</p>' : '',
+    watermarkNotice: editor || (published?.screenerWatermark && published.prices?.rent)
+      ? `<p id="watermark-notice"${editor ? ' hidden' : ''}>This rental briefly displays a code linked to your order.</p>` : '',
     rent: published?.prices?.rent ?? '', buy: published?.prices?.buy ?? '', rentalHours: published?.rentalHours ?? 48
   };
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key]);
@@ -56,3 +52,13 @@ export function examplePlayer(template) {
   return renderPlayer(template, { published: film, fields: selectedFields('byline,synopsis,credits'), style: 'broadside',
     posterUrl: '/market-street-still.webp', previewSeconds: 10, mode: 'example', payable: false, example: true });
 }
+
+export function editorPosterFrame(template, playback) {
+  return renderPlayer(template, { published: {title: 'Poster preview'}, style: 'broadside',
+    fields: [], ...playback, editor: true });
+}
+export const editorPosterHeaders = {
+  'X-Robots-Tag': 'noindex',
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'",
+  'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'no-store'
+};

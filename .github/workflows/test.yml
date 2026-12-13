@@ -24,7 +24,15 @@ jobs:
             fi
           fi
       - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
       - run: npm test
+        env:
+          STREAM_BROWSER_CHANNEL: chrome
+          STREAM_SCREENING_BROWSER: '1'
+      - name: Check accessibility, keyboard navigation and mobile layouts
+        run: npm run check:quality
+        env:
+          STREAM_BROWSER_CHANNEL: chrome
       - run: npm run check:edge
       - name: Rehearse filmmaker setup in the runner's Chrome
         env:

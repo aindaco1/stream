@@ -30,6 +30,7 @@ export function programCatalog({
       const f = store.film(owner, filmId);
       if (!f || !validRights(f.rights) || !f.objectKey || !f.bucket || !f.revision || !(f.duration > 0))
         throw unavailable();
+      if (publishing && p.prices.buy && f.vimeo?.original===false) throw invalid('This program includes a Vimeo viewing copy. Choose rental only or supply an original.');
       const { accountId, jurisdiction, bucket } = f.bucket;
       return {
         id: filmId,
@@ -52,6 +53,7 @@ export function programCatalog({
       version: p.version,
       snapshot: {
         title: p.title,
+        ...(p.posterTemplate && {posterTemplate:p.posterTemplate}),
         ...(p.curator && {curator:p.curator}),
         prices: p.prices,
         rentalHours: p.rentalHours,
@@ -107,6 +109,7 @@ export function programCatalog({
       title,
       owner,
       type: 'program',
+      ...(snapshot.posterTemplate && {posterTemplate:snapshot.posterTemplate}),
       ...(snapshot.curator && {curator:snapshot.curator}),
       revision,
       account,

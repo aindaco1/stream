@@ -1,5 +1,7 @@
 # Rental copy protection
 
+**Private screenings in 0.2.0.** A screening link is separate from a watermarked rental. A link can require a password, an invited mailbox, an expiry and an admission limit. It grants streaming access to the saved cut, with no purchase download or rental order code. Pause or revoke the link to stop further delivery. Already buffered media and screen recordings cannot be recalled. See [access and playback checks](release-evidence/v0.2.0.md).
+
 **Hosted release, November 26, 2026 (UTC).** Filmmakers can enable **Rental screener watermark** on a film or program. The player moves the code inside the picture, and a super-admin can look up the associated rental. This uses the existing media renderer with no recurring DRM fee. Download pacing remains an experiment because it delayed ordinary seeks. [Release and remaining checks](../ROADMAP.md#live-in-the-hosted-pilot)
 
 ## What Stream already protects

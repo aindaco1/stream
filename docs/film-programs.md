@@ -1,5 +1,13 @@
 # Film programs
 
+## Managing a saved program in 0.2.0
+
+Open **Dashboard → Programs** and select the program directly. In **Details**, edit the lineup, title, credits, poster template, framing and subtitle tracks. Save changes and confirm distribution rights. Use **Price** for paid offers. A screening-only program can leave both prices blank.
+
+**Screening Links** captures the saved lineup, including opening and closing videos. A viewer uses one admission across that lineup. Publishing another edition, unpublishing and archiving preserve existing links and earlier purchases. Restore an archive to return it to the private library. Pause or revoke individual links to stop screening access. Keep the original media available.
+
+**Analytics** separates starts for the whole program from starts for each title. Choose the edition and period before comparing reach, completion, watch time or retention. Full individual file responses and ZIP responses count separately, including repeated downloads. Partial transfers and header checks are excluded. Download history begins with this release. Private reports require ten verified recipients per title on a completed UTC day. [Release checks](release-evidence/v0.2.0.md)
+
 **Hosted pilot and acceptance criteria.** A filmmaker can sell a double feature or shorts program through one embed. They choose the lineup, order, cover image, preview, and offers. A viewer can see what’s included, pay once, and watch every included title in that player.
 
 ## Creating a program
@@ -7,7 +15,7 @@
 1. **Build the lineup.** Choose **Create program** in the Dashboard. Give the program a title, select at least two films from the filmmaker’s library, and arrange them with drag handles or accessible Move up and Move down buttons. Show each title, runtime, and the program’s total runtime. Save a draft at any point.
 2. **Add an opening or closing video if desired.** Choose a film from the library or add a video through the existing rights confirmation and private R2 upload flow. Videos added through these slots belong to the program. Edit their on-screen title, replace their file, or remove them in the program editor. Publish the draft to update the offer for future viewers.
 3. **Choose the artwork and preview.** Give the program its own thumbnail with the existing upload, crop, replace, and remove controls. Use the first film’s poster as a fallback. The filmmaker chooses one lineup item and a preview length, using the 0–180 second control and leaving at least one full second of that item unpreviewed. Default to 10 seconds of the first main film when its runtime permits. A zero-length preview opens the offers immediately. Enforce the limit on the server for the selected source. Browsing the lineup never starts another free excerpt.
-4. **Set the offer.** Enable rental, purchase, or both. Set the program’s own prices and rental duration. Show exactly which originals a purchase will include before the filmmaker publishes. Existing standalone film offers retain their own terms. The single filmmaker confirms they can offer the complete selection for each enabled use and receives the proceeds through their connected Stripe account.
+4. **Set a paid offer if needed.** Enable rental, purchase, or both for public sales. Set the program’s own prices and rental duration. Show exactly which originals a purchase will include before the filmmaker publishes. Existing standalone film offers retain their own terms. The single filmmaker confirms they can offer the complete selection for each enabled use and receives the proceeds through their connected Stripe account.
 5. **Preview and publish.** Present the program under **Programs** below **Films** on the Dashboard. Use the existing live preview and copy-embed controls so the filmmaker can check the lineup, artwork, offers, and framing before pasting one snippet on their site.
 
 ## What viewers see

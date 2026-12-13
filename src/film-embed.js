@@ -9,6 +9,11 @@ export const infoFields = [
 export const posterStyles = new Map([['broadside', 'Festival Broadside'], ['marquee', 'Midnight Marquee']]);
 export const posterChoice = value => posterStyles.has(value) ? value : 'broadside';
 
+export function posterOptions(style) {
+  return [...posterStyles].map(([value, name]) =>
+    `<option value="${value}"${value === style ? ' selected' : ''}>${name}</option>`).join('');
+}
+
 export function selectedFields(value = '') {
   const names = value.split(',');
   return infoFields.filter(field => names.includes(field.name));
@@ -91,4 +96,28 @@ export function renderProgramEntry(film, fields, posterUrl) {
   return `<div class="program-entry"><div class="program-entry-heading">
     <h3 class="program-row-title">${escapeHtml(film.title)}</h3>${byline ? `<p class="member-byline">${escapeHtml(byline)}</p>` : ''}<span class="program-runtime">${role}${runtime}</span>
     </div>${still}${renderFilmInfo(film.info, fields)}</div>`;
+}
+
+export function formatDuration(duration) {
+  if (!Number.isFinite(duration) || duration <= 0) return '';
+  const seconds = Math.round(duration);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return [hours && `${hours} h`, minutes && `${minutes} min`, seconds % 60 && `${seconds % 60} sec`]
+    .filter(Boolean).join(' ');
+}
+
+export function lineupSummary(count, duration) {
+  return count + (count === 1 ? ' film' : ' films') + (duration ? ' · ' + formatDuration(duration) + ' total' : '');
+}
+
+export function renderPosterParts(film, fields, style, program) {
+  const title = escapeHtml(film?.title || 'Private screening');
+  const heading = `<h1 id="film-title">${title}</h1>`;
+  const byline = program ? '' : filmByline(film?.info, fields);
+  const runtime = program ? '<p id="program-summary" hidden></p>' : `<span>${escapeHtml(formatDuration(film?.duration))}</span>`;
+  return {
+    masthead: `<header class="poster-head"><div class="poster-imprint"><span id="poster-byline"${byline ? '' : ' hidden'}>${escapeHtml(byline)}</span>${runtime}</div>${style === 'broadside' ? heading : ''}</header>`,
+    detailsTitle: style === 'marquee' ? heading : '', filmInfo: renderFilmInfo(film?.info, fields)
+  };
 }

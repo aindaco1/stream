@@ -186,9 +186,33 @@ export function createFilmUploads(store, { fetchImpl = fetch } = {}) {
     return { cancelled: true };
   }
 
+  // Import jobs can finish the multipart write before the private media check.
+  async function discardImport(owner, draftId) {
+    const {state} = context(owner,draftId);
+    if (!state) return;
+    if (state.completing || state.complete) {
+      const head = await request(owner,state,'HeadObject','HEAD');
+      await head.body?.cancel();
+      if (!head.ok && head.status !== 404) throw providerError(head.status);
+      if (head.ok && head.headers.get('x-amz-meta-write-id') === state.writeId) {
+        const etag = head.headers.get('etag');
+        if (!etag) throw providerError();
+        const removed = await request(owner,state,'DeleteObject','DELETE','',{'If-Match':etag});
+        await removed.body?.cancel();
+        if (!removed.ok && removed.status !== 404) throw providerError(removed.status);
+      }
+    }
+    if (state.remoteId && !state.complete) {
+      const aborted = await request(owner,state,'AbortMultipartUpload','DELETE','?uploadId='+encodeURIComponent(state.remoteId));
+      await aborted.body?.cancel();
+      if (!aborted.ok && aborted.status !== 404) throw providerError(aborted.status);
+    }
+    store.clearUpload(owner,draftId);
+  }
+
   function status(owner, draftId) {
     const { state } = context(owner, draftId);
     return state ? view(state) : null;
   }
-  return { start, part, complete, cancel, status };
+  return { start, part, complete, cancel, discardImport, status };
 }

@@ -48,6 +48,10 @@ test('email login requires a verified challenge and an enrolled address for that
     assert.equal(messages.length,i+1);
     assert.equal(actions.at(-1),'stream_signin');
     assert.deepEqual(messages[i].to,[email]);
+    for (const body of [messages[i].text, messages[i].html]) {
+      assert.match(body, /works once and expires in 15 minutes/);
+      assert.match(body, /ignore this email/);
+    }
     const link = new URL(messages[i].text.match(/http:\S+/)[0]);
     assert.equal(link.origin,origin);
     assert.equal(link.pathname,path);

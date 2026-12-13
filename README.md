@@ -1,24 +1,32 @@
 # Stream
 
-An open-source film player for filmmakers who keep their originals in their own storage. Filmmakers can [join the hosted pilot](https://streamyourfilm.com/). Each filmmaker connects a private Cloudflare R2 bucket, chooses the preview length and sets prices for a timed rental, a one-time purchase, or both. Viewers pay and watch in the filmmaker’s embed. A purchase also includes the original file. Stream reads the original from the filmmaker’s bucket and creates each playable segment on demand.
+**0.2.0 release candidate** · [Changes](CHANGELOG.md) · [Audit and release checklist](docs/release-evidence/v0.2.0.md) · [Hosting guide](docs/origin-cloudflare.md)
 
-The hosted pilot supports filmmaker coupons, separate SRT tracks and optional rental watermarks. The [filmmaker FAQ](https://streamyourfilm.com/faq) explains how to use them. The [roadmap](ROADMAP.md) tracks receiver testing, rental protection research and potential smart TV apps.
+You can rent or sell a film right on your own site with Stream, an open-source player for independent filmmakers. You keep the original in your own private Cloudflare R2 bucket. Pick a preview length, set a rental or purchase price and put the player on your page. People can pay and watch there. If they buy a download, they get the original file. Stream reads that file from your bucket and prepares each segment as the viewer needs it.
+
+**What's in 0.2.0?** You can send a rough cut to a festival jury without publishing it, see how far people got through a film and find out which shorts in a program buyers downloaded. This version is awaiting approval for the [hosted pilot](https://streamyourfilm.com/). Vimeo import and automatic Cloudflare usage reporting through OAuth each need separate setup by the operator. You can still upload directly and follow the reporting token guide.
+
+The hosted pilot already supports coupons, separate SRT tracks and optional rental watermarks. See the [filmmaker FAQ](https://streamyourfilm.com/faq) for instructions and the [roadmap](ROADMAP.md) for TV playback tests, rental protection research and possible smart TV apps.
 
 ## Filmmaker coupons
 
-In **Settings → Coupons**, create a percentage or fixed US-dollar discount for all titles or a single film or program. Choose rentals, purchases or both. Expiry dates run through the displayed UTC day. An optional use limit includes completed orders and holds for open checkout sessions. Editing or deleting a coupon affects future orders. Existing checkouts retain their quoted price.
+Want to give a critic a free rental? In **Settings → Coupons**, pick the film, choose **Rentals only** and set **Percent off** to 100. You can also take a fixed amount in US dollars off the price. A code can cover one film or program or all your titles, for rentals, purchases or both.
+
+If you set an expiration date, the code works through the end of that day in UTC. A use limit counts both completed orders and open checkouts that have reserved a use. Editing or deleting a coupon affects future orders. Anyone already checking out keeps the price they saw.
 
 Viewers enter one code before choosing Rent or Buy. Stream calculates tips and tax on the discounted price. A fully discounted order uses a zero-total Stripe Checkout Session and unlocks after confirmation, with the usual rental window or purchase download. A partially discounted order must leave at least $0.50 before tips and tax.
 
 ## Film programs
 
-In **Dashboard → Create program**, choose at least two films, arrange their screening order, and optionally add an opening, closing video, and cover image. Choose one preview excerpt and set a rental price, purchase price, or both. The dashboard shows a private preview and a single embed code.
+To put a short before your feature, choose **Dashboard → Create program**. Pick at least two films and put them in screening order. You can add an introduction, a closing video and a cover image. Open the program on your dashboard to change the lineup or preview in **Details**. Check the private preview. If you want to sell the program, set a rental price, a purchase price or both in **Price**, then publish and copy the embed code.
 
 Viewers pay once in the embed. **Previous title** and **Next title** move through the lineup. Captions follow the viewer’s language when a matching track is available. A purchased program includes a ZIP of the original files in order, plus individual downloads. Later lineup and price changes apply to new orders. Existing viewers keep their purchased edition while its source files remain available.
 
 ## Guided filmmaker setup
 
-The [Stream homepage](https://streamyourfilm.com/) introduces direct rentals and downloads. Its silent ten-second excerpt and poster come from the Miles Brothers' public-domain *A Trip Down Market Street* (1906), held by the [Library of Congress](https://www.loc.gov/item/00694408/). For local development, run `npm start` and open `/`. Filmmakers can sign up with an email address and the [pilot filmmaker agreement](src/filmmaker-agreement.js). They accept the agreement on the sign-up form. Opening the emailed link verifies their address, creates their account and takes them to Settings. The receipt records the agreement edition, email, request time and verification time. New filmmakers choose **Sign up for free**. Returning filmmakers choose **Sign in** in the homepage header. Both forms use Turnstile. Email links work once for 15 minutes. A filmmaker session lasts 14 days.
+Try the player on the [Stream homepage](https://streamyourfilm.com/). The silent ten-second preview and poster come from the Miles Brothers' public-domain film *A Trip Down Market Street* (1906), held by the [Library of Congress](https://www.loc.gov/item/00694408/). To try it locally, run `npm start` and open `/`.
+
+Choose **Sign up for free**, enter your email and accept the [pilot filmmaker agreement](src/filmmaker-agreement.js). Opening the link we send you verifies your email, creates your account and takes you to Settings. Already have an account? Choose **Sign in** in the header. Both forms use Turnstile. Each email link works once and expires after 15 minutes. A filmmaker session lasts 14 days. The sign-up receipt records the agreement edition, email, request time and verification time.
 
 The homepage player has its own Stripe sandbox. Set `STREAM_DEMO_STRIPE_SECRET_KEY` and `STREAM_DEMO_STRIPE_PUBLISHABLE_KEY` to a matching pair of test keys in the local environment or Worker secrets. A live key is rejected. Choose a rental or purchase and use [Stripe’s test card](https://docs.stripe.com/testing) with a future expiry and any three-digit CVC. Stripe collects the card details and uses a sample checkout email. The full archival MP4 plays after either test checkout and is downloadable after a test purchase. The complete silent film is a compact 360p MP4 served from the same static assets as the preview. Demo sessions use no filmmaker order records, payouts, or storage.
 
@@ -32,10 +40,27 @@ npm run invite -- --super-admin "Operator name" --email operator@example.org
 Configure a Managed Turnstile widget for the workspace hostname. Set `STREAM_TURNSTILE_SITE_KEY` and `STREAM_TURNSTILE_SECRET_KEY` on the workspace service, along with `RESEND_API_KEY` and the verified `STREAM_RECOVERY_FROM` sender. The server checks each email request with Cloudflare before issuing a link. Set `STREAM_PUBLIC_ORIGIN` to the workspace’s HTTPS origin for links that open from other devices. On a separate viewer service, set `STREAM_WORKSPACE_ORIGIN` to that workspace so FAQ and sign-in use the same session and appearance preference. Loopback links open on the Mac running the pilot. [Cloudflare server-side validation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
 
 1. **Connect Cloudflare R2.** Choose or create a dedicated private bucket in Cloudflare, then paste its dashboard URL into Storage settings. Create an **Object Read & Write** token limited to that bucket. Enter the token value or its access key pair and confirm the scope and encrypted storage. Stream checks the connection by writing and removing a small test object. Filmmakers with an existing read-only connection can enable uploads once in Storage settings. [Cloudflare R2 permissions and credentials](https://developers.cloudflare.com/r2/api/tokens/)
+   After Stream verifies the bucket, follow the optional [automatic reporting guide](docs/origin-cloudflare.md#filmmaker-storage-billing) to see usage and costs. You can also return to Settings → Storage later.
 2. **Get paid with Stripe.** To create a connected account, select your business country in Stream, then continue to Stripe for identity and payout details. You can sign in to Stripe to reuse eligible business details. If Stream offers **Connect my Stripe account**, select an eligible existing Standard business directly on Stripe. Return to Stream to see what is ready or needs attention. Both payment and payout capabilities must be active. You can upload and privately preview a film while Stripe reviews your information. Publish and start selling once Stripe is ready.
-3. **Add a film.** Choose **Dashboard → Add a film** and confirm you own the distribution rights. Choose an MP4, MOV or MKV up to 10 GB (10,000,000,000 bytes) from your device, or open **Use an existing file** to choose a video from your bucket. Choose **Show all files** for an original with an unusual name or no extension. You can preview the selection before saving. Set a title, prices and preview length, then choose **Check film and create preview**. Stream sends new uploads to a unique key in your bucket in 8 MiB parts, validates the original and saves the film privately. Open **Watch private preview** on its film card.
+3. **Add a film.** Choose **Dashboard → Add a film** and confirm you own the distribution rights. Choose an MP4, MOV or MKV up to 10 GB (10,000,000,000 bytes) from your device, or use the **Use an existing file** picker to choose a video from your bucket. Choose **Show all files** for an original with an unusual name or no extension. You can preview the selection before saving. Set a title, optional rental or purchase prices and a preview length, then choose **Check film and create preview**. Stream sends new uploads to a unique key in your bucket in 8 MiB parts, validates the original and saves the film privately. Open **Watch private preview** on its film card.
 
-A filmmaker can set the rental and purchase prices for a film in setup. Leaving a price blank removes that offer from new checkouts. Existing saved films start with their previous $0.99 rental. New films stay private to their filmmaker during setup. The existing public demo players and sandbox purchase rehearsal are described below.
+New uploads and Vimeo imports start out private, with both prices blank. Leave a price blank to turn off that offer for new orders. The public demo players and test checkout are described below.
+
+Open a film or program on the **Dashboard**. In **Screening Links**, you can share it without checkout, even if you've set a price in **Price**. Choose who can watch, whether they need a password or a code by email, when the link expires and how many screenings to allow in total or per invitee.
+
+Opening the link doesn't use a screening. Starting a program counts once for the whole lineup, including the opening and closing videos. The link keeps the order you saved, even if you change the draft later. A viewer can resume in the same browser for up to 24 hours while the link is valid. Pausing or revoking a link stops new media requests.
+
+In **Analytics**, you can see how often each cut started, minutes watched, completion and how many plays reached each 15-second interval. For private screenings, we only show a day's results for a cut or program title if it had at least ten distinct verified recipients. We wait until the day ends in UTC.
+
+Which films did people watch most? Program **Analytics** ranks films by measured starts. Compare average watch time, total minutes and the share of plays that reached 90% of each film. You can look at rentals and purchases together or separately. Pick a title for retention and playback quality.
+
+The period you choose applies to both viewing and downloads. We count each full file sent to a buyer, including repeats. We count ZIPs separately and skip partial transfers and requests for headers. When you look at private screenings, the download ranking still refers to purchases of the latest published edition. Choose **Purchases** to compare past editions. We keep daily counts without buyer identifiers. We can't reconstruct earlier downloads.
+
+If **Import from Vimeo** is available, connect your account and open **Library**. Stream loads your videos in the background. Pick the ones you want, or use **Select All** for every eligible video. **Review selection** shows the count, how much storage you'll need and where the files will go.
+
+You can close the tab and come back to **Library** to check progress. Retries continue while you're away. Reload the page to pick up changes on Vimeo. **Connection** shows your Vimeo account name and email when available. You can disconnect there.
+
+If Vimeo only provides a streaming copy, you can approve it for rentals and private screenings. To sell downloads, you'll need the original. You can also add a separate SRT or poster in Stream. [Importer setup and release checks](docs/origin-cloudflare.md#vimeo-import)
 
 **Settings** opens on Storage. Choose **Replace R2 key** to update access to the selected bucket, or **Use a different bucket** for future uploads. Storage and Payments link to their sections in the public FAQ at `/faq#storage` and `/faq#payments`, with setup guidance, fees and worked examples.
 
@@ -43,13 +68,13 @@ Use the appearance selector on the right side of the footer to follow your syste
 
 ### Filmmaker dashboard
 
-Open **Dashboard**. **Overview** shows totals, followed by **Films**. On a phone, choose Dashboard from the **Filmmaker workspace** menu. Open a film by its title, set rental and purchase prices, choose 1–720 rental hours and a preview of 0–180 whole seconds, then publish and copy the embed code. A zero-second preview shows the offers immediately. Leave at least one full second at the end of the selected video. The filmmaker can change future offers without altering the price or expiry of an existing order.
+Open **Dashboard**. **Overview** shows sales, order mix, watch time and recent gross revenue. Below it, open a film or program to edit its saved details. The tab row holds its place when you switch sections. On a phone, choose Dashboard from the **Filmmaker workspace** menu. Open a film by its title. In **Price**, set rental and purchase prices, choose 1–720 rental hours and a preview of 0–180 whole seconds, then return to **Details** to publish and copy the embed code. A zero-second preview shows the offers immediately. Leave at least one full second at the end of the selected video. The filmmaker can change future offers without altering the price or expiry of an existing order.
 
 Save an optional synopsis, credits and a filmmaker message under **Film details**. For a published film, select which fields to include under **Embed this film**. The live preview and copyable code show the same player with the same selected fields. Saved edits appear when existing embeds load again. Embeds with no fields selected show the player alone.
 
 Each film shows its own counts. **Overview** shows totals across your films for preview starts, paid plays, rental and purchase counts, film revenue, net revenue and Stripe fees in U.S. dollars. A completed coupon order counts as a rental or purchase. Revenue uses the discounted film price, including $0 for a complimentary order. Viewers make one payment. In marketplace checkout, Stream retains the optional tip after its share of any Stripe Tax Basic fee, and the tax to remit. Film revenue excludes both. Net revenue deducts the film’s confirmed Tax Basic fee share and Stripe’s recorded card processing fee when available, otherwise the standard U.S. domestic card estimate on the entire charge, and external payment adjustments attributed to the film. The estimate is rounded per payment. A signed `charge.updated` event or the viewer service’s background fee check replaces it with Stripe’s confirmed processing fee, even for an expired rental. An open dashboard refreshes its figures while estimates remain. Use Stripe for actual payouts and dispute adjustments. Starts are player-reported playback events. Repeat screenings count, while seeking, pausing, fetching media ranges and retrying the same event do not add views. Unpublishing removes the preview, blocks new orders and expires open Stripe checkouts. If Stripe is temporarily unreachable, the dashboard reports outstanding closures and Stream retries. Existing renters and buyers keep access under their original terms.
 
-Under **Dashboard → Films → Thumbnail**, choose a JPEG, PNG or WebP up to 8 MB. A 1920 × 1080 image fits the player. Preview its framing and save. You can adjust, replace or delete the image on the same card. Stream saves a JPEG with the crop settings at `stream-thumbnails/<film-id>.jpg` in the film’s bucket. Published embeds pick it up on reload. The server signs short-lived credentials for each write and read-only credentials for playback. [Cloudflare’s scoped R2 credentials](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/)
+Under **Dashboard → Films → Details → Thumbnail**, choose a JPEG, PNG or WebP up to 8 MB. A 1920 × 1080 image fits the player. Preview its framing and save. You can adjust, replace or delete the image on the same card. Stream saves a JPEG with the crop settings at `stream-thumbnails/<film-id>.jpg` in the film’s bucket. Published embeds pick it up on reload. The server signs short-lived credentials for each write and read-only credentials for playback. [Cloudflare’s scoped R2 credentials](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/)
 
 ### Platform analytics
 
@@ -69,6 +94,7 @@ In local development the setup and viewer services run on loopback and share a p
 | `RESEND_API_KEY`, `STREAM_RECOVERY_FROM` | Enable viewer access emails and workspace sign-in emails with a Resend key and verified sender address. Stream supplies the display name. Keep secrets in the viewer environment. On startup the service checks older active orders for their verified checkout address without emailing those viewers. |
 | `STREAM_RECOVERY_TEST_TO` | Limit recovery mail to one exact recipient in a shared sandbox, such as `delivered@resend.dev`. |
 | `STRIPE_CONNECT_SECRET_KEY` | Stream’s server-side Connect platform key. Use a sandbox key for rehearsal. Filmmakers enter identity and bank information on Stripe. |
+| `CLOUDFLARE_OAUTH_CLIENT_ID`, `CLOUDFLARE_OAUTH_CLIENT_SECRET` | Optional [Cloudflare approval for storage usage](docs/origin-cloudflare.md#filmmaker-storage-billing). Register the exact `/setup/r2/billing/callback` URL. Payment and invoice details require separate Billing Read access. |
 | `STRIPE_CONNECT_CLIENT_ID` | Optional, mode-matching Standard OAuth client ID. Enable eligible existing-account connections in the Connect platform and register the exact `/setup/stripe/oauth` redirect on your origin. |
 | `STRIPE_CONNECT_LIVE` | Test mode is the default. Live onboarding requires an explicit value of `1`, a matching live platform key and an HTTPS origin. Test and live connections are stored independently. |
 
@@ -183,9 +209,9 @@ Stream accepts seekable MP4, MOV and MKV originals with H.264, H.265/HEVC, AV1 o
 
 Start a film or program rental and choose **AirPlay** in Safari or **Play on TV** in other browsers. Stream uses the browser’s device picker when it can play the protected HLS stream. If no compatible TV is available, **Watch on another device** provides a private link you can open in Safari for AirPlay. Both devices must be able to reach the public HTTPS player. The receiver gets a private URL that authorizes encrypted HLS for that rental and film revision. For programs, each title in the rented edition has its own receiver URL and encryption key. Use the player’s Previous and Next controls to change titles. The player remembers the viewer’s caption language across titles. Its requests use the existing order checks, and the URL expires after ten minutes of inactivity or at the end of the rental. Treat receiver URLs and media request paths as secrets when configuring proxy logs. A player restart clears receiver sessions. Press Play in the embed to reconnect with an active rental.
 
-A filmmaker can turn on **Rental screener watermark** in a film’s or program’s Prices and playback settings. Rental frames carry an eight-character order reference for four seconds each minute, moving between interior positions within the overlap of common center crops. Super-admins can enter the code on Platform analytics to find the associated payment and checkout email. This opt-in uses the on-demand H.264/AAC renderer. Free previews, purchased playback and downloads keep their usual picture. Published program editions retain their watermark setting.
+A filmmaker can turn on **Rental screener watermark** in a film’s or program’s **Price** tab. Rental frames carry an eight-character order reference for four seconds each minute, moving between interior positions within the overlap of common center crops. Super-admins can enter the code on Platform analytics to find the associated payment and checkout email. This opt-in uses the on-demand H.264/AAC renderer. Free previews, purchased playback and downloads keep their usual picture. Published program editions retain their watermark setting.
 
-On the filmmaker Dashboard, open a saved film and choose **Manage SRT subtitles**. Add, replace or remove individual UTF-8 SRT files (up to 512 KiB each). Set the language, label and track type for each upload. Two English tracks can provide ordinary subtitles and SDH. Tracks belong to that cut of the film and follow it into programs. Uploads are converted to WebVTT once. Preview cues stop at the preview cutoff. Purchased originals retain their original embedded tracks.
+On the filmmaker Dashboard, open a saved film and find **SRT subtitles** in **Details**. Edit the rows in place, use **Add track** or **Remove**, then choose **Save subtitles**. Each new track needs a UTF-8 SRT file up to 512 KiB. You can change its language, label or type while keeping its current file. Two English tracks can provide ordinary subtitles and SDH. Tracks belong to that cut of the film and follow it into programs. Program Details shows the tracks under each lineup title. Uploads are converted to WebVTT once. Preview cues stop at the preview cutoff. Purchased originals retain their original embedded tracks.
 
 Viewers can use the CC control on the video to choose a subtitle track or turn subtitles off. Compatible browsers also show a picture-in-picture control during playback. Text tracks are delivered as WebVTT. Selecting a picture track renders its images onto that playback rendition. Preview video and captions end at the filmmaker’s cutoff. Stream reads the private original through conditional byte ranges and keeps temporary playback data on the host. The host reserves two concurrent jobs for inspection and playback rendering, and one for longer previews or a full subtitle scan. The first selection of a language in a large file may need a scan of the original. Later requests can reuse its in-memory result. Short previews use their own read and time limits.
 
@@ -232,10 +258,24 @@ Each iframe keeps its own session in memory. The server checks a short-lived, fi
 
 ## Verify
 
+Use a supported Node version from `package.json` and install FFmpeg with ffprobe. The browser checks use disposable data. Run the fixture step in a clean checkout or use your existing local test clip.
+
 ```sh
-npm test
+git submodule update --init --recursive
+npm ci --ignore-scripts
+npm audit --audit-level=high
 npx playwright install chromium
+STREAM_SCREENING_BROWSER=1 npm test
+npm run check:edge
+npm run check:quality
+npm run check:setup
+npm run fixture
+npm run check:viewer-checkout
 ```
+
+CI uses the runner’s Chrome via `STREAM_BROWSER_CHANNEL=chrome`. The quality check runs axe, keyboard checks and overflow checks at 320, 768 and 1280 CSS pixels. [Release checks and manual coverage](docs/release-evidence/v0.2.0.md) describe what remains to verify on devices.
+
+### Optional downloader check
 
 The browser check requires a built copy of the downloader extension. Set `STREAM_DOWNLOADER_PATH` to its unpacked extension directory. The default is the sibling checkout’s `../downloader/extension`. Start the player, then run the check in a second terminal. It uses a disposable Chromium profile with third-party cookies blocked and writes a redacted report under `test-results/`. Override the destination with `EVIDENCE_DIR`.
 
