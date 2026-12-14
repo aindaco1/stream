@@ -134,6 +134,8 @@ test('public feature links land on the corresponding FAQ sections and explain ac
   assert.match(faq, /Playback unconfirmed.*pressed Play/);
   const policy = privacyPage();
   assert.match(faq, /Send invitations.*their own link.*password.*any device/);
+  assert.match(faq, /Shared links.*Show password/);
+  assert.match(policy, /encrypted copy of the shared password.*filmmaker.*expires.*revokes/);
   assert.match(policy, /what can the filmmaker see/i);
   assert.match(policy, /href="\/subprocessors">subprocessor list/);
   assert.match(policy, /operators can see your account email/);

@@ -46,8 +46,8 @@ function explanation(control) {
   if (control.closest('.screen-create')) {
     return {
       label: 'Give the link a name you\'ll recognize, such as Festival jury or Press preview.',
-      password: 'Viewers need this password in addition to any email verification. Share it separately from the link.',
-      emails: 'Add up to 100 addresses. Press comma, space or Enter after each one, or paste a list. Guests verify their email before watching.',
+      password: 'Use a password just for this screening. You can look it up under Shared links. We include it in each email invitation.',
+      emails: 'Add up to 100 addresses. Press comma, space or Enter after each one, or paste a list. Each guest gets a personal link.',
       days: 'The link expires this many days after you create it. Choose 1 to 365 days.',
       limit: 'Each time someone starts a new screening, it counts once. Leave this blank for unlimited screenings until the link expires.',
       watermark: 'A short code appears in the picture for four seconds each minute. Invite people by email to give each address its own code. Otherwise everyone using this link sees the same code.',

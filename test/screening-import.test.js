@@ -97,7 +97,7 @@ async function fixture(t, extra = {}) {
     await new Promise((r) => workspace.close(r));
     await rm(directory, { recursive: true, force: true });
   });
-  return { setup, store, owner, origin, listen, session, cookieId };
+  return { setup, store, owner, origin, listen, session, cookieId, directory };
 }
 test('a filmmaker can upload directly when Vimeo authorization is unavailable', async t => {
   const { origin, cookieId } = await fixture(t);
@@ -502,6 +502,62 @@ test('a private program link plays the saved lineup under one admission', async 
   assert.equal((await submit({action:'revoke', link:link.id})).status, 303);
   assert.equal((await get('')).status, 410);
 });
+test('only the filmmaker can reveal a saved screening password, until revocation or expiry', async t => {
+  const {store, owner, origin, session, cookieId, directory} = await fixture(t);
+  const db = new DatabaseSync(join(directory, 'setup.sqlite'));
+  t.after(() => db.close());
+  const film = {id:'f-'+randomUUID(),title:'Festival',objectKey:'test.mp4',duration:60,revision:'cut',rights};
+  store.saveFilm(owner,bucket,film);
+  const password = '  Festival <night> & "día"  ';
+  const create = (label, password) => createScreeningLink(store,owner,film,{label,days:1,password});
+  const id = await create('Press',password);
+  const {token,deadline} = store.screeningLinks(owner,film.id)[0];
+  const manager = origin+'/setup/screeners/'+film.id;
+  const headers = {Cookie:'stream_setup='+cookieId, Origin:origin};
+  const reveal = (link, overrides = {}, csrf = session.csrf) => fetch(manager, {
+    method:'POST', headers:{...headers,...overrides}, redirect:'manual',
+    body:new URLSearchParams({csrf,action:'reveal-password',link})
+  });
+  const dashboard = async () => (await fetch(manager,{headers})).text();
+  const html = await dashboard();
+  assert.match(html,/data-show-password/);
+  assert.doesNotMatch(html, /Festival (?:<|&lt;)night/);
+  assert.ok(!JSON.stringify(store.screeningLinks(owner,film.id)).includes('night'));
+  assert.ok(!JSON.stringify(store.screeningLink(token)).includes('night'));
+  const sealed = link => db.prepare('SELECT value FROM screening_passwords WHERE link=?').get(link)?.value;
+  assert.ok(sealed(id) && !Buffer.from(sealed(id)).includes('night'));
+  assert.equal((await reveal(id,{Cookie:''})).status,401);
+  assert.equal((await reveal(id,{Origin:'https://other.example'})).status,403);
+  assert.equal((await reveal(id,{},'invalid')).status,403);
+  assert.equal(store.screeningPassword('Other',film.id,id),null);
+  assert.equal(store.screeningPassword(owner,'f-'+randomUUID(),id),null);
+  const open = await create('Open','');
+  assert.equal(sealed(open),undefined);
+  assert.equal((await reveal(open)).status,404);
+  const result = await reveal(id);
+  assert.equal(result.status,200);
+  assert.match(result.headers.get('cache-control'),/no-store/);
+  assert.deepEqual(await result.json(),{password});
+  assert.ok(store.manageScreener(owner,film.id,id,'pause'));
+  assert.deepEqual(await (await reveal(id)).json(),{password});
+
+  const older = await create('Previous','Old password');
+  db.prepare('UPDATE screening_passwords SET value=? WHERE link=?').run(sealed(id),older);
+  assert.equal((await reveal(older)).status,404, 'encrypted copies are bound to their own link');
+  db.prepare('DELETE FROM screening_passwords WHERE link=?').run(older);
+  assert.match(await dashboard(), /older link’s password can’t be shown/);
+  assert.equal((await reveal(older)).status,404);
+  assert.ok(store.manageScreener(owner,film.id,id,'revoke'));
+  assert.equal(sealed(id),undefined);
+  assert.equal((await reveal(id)).status,404);
+  const expiry = await create('Short run','Close this one');
+  t.mock.method(Date, 'now', () => deadline + 60000);
+  assert.equal(store.screeningPassword(owner,film.id,expiry),null);
+  assert.ok(store.screeningCleanupDue());
+  store.pruneScreeningDevices();
+  assert.equal(sealed(expiry),undefined);
+  assert.equal(store.screeningCleanupDue(),false);
+});
 test('open and password links report only their own aggregate activity for films and saved programs', async t => {
   const {store, owner, origin, listen, session, cookieId} = await fixture(t);
   const films = ['North', 'South'].map(title => {
@@ -523,6 +579,7 @@ test('open and password links report only their own aggregate activity for films
       const id = await createScreeningLink(store,owner,entry,{label:'Open house',days:60,password});
       const [link] = links();
       assert.equal(link.id,id);
+      assert.equal(store.screeningPassword(owner,entry.id,id),password || null);
       const url = viewer+'/s/'+link.token+'/';
       const landing = await fetch(url);
       const headers = {Cookie:screeningCookie(landing), Origin:viewer};
@@ -1566,7 +1623,7 @@ test('film and program invitations send once, work across browsers until the scr
     const form = await (await fetch(manager, {headers:{Cookie}})).text();
     const requestId = form.match(/name="requestId" value="([^"]+)"/)[1];
     assert.match(form, /name="days" type="number" value="30"/);
-    const password = i === 1 ? 'a & <b>' : '';
+    const password = i ? 'a & <b>' : '';
     const submit = () => fetch(manager, {method:'POST', redirect:'manual', headers:{Cookie,Origin:origin},
       body:new URLSearchParams({action:'create',csrf:session.csrf, version:title.version, label:'Jury',
         requestId, days:30, password, scope:'person', limit:1, emails:guest + ', JURY@EXAMPLE.test press@example.test'})});
@@ -1580,6 +1637,7 @@ test('film and program invitations send once, work across browsers until the scr
     assert.equal((await submit()).status,303);
     const [link] = store.screeningLinks(owner,title.id);
     assert.equal(link.deadline, now + 30 * 86400000);
+    assert.equal(store.screeningPassword(owner,title.id,link.id),password || null);
     const {url,payload,key} = batches[i];
     assert.equal(url,'https://api.resend.com/emails/batch');
     assert.equal(key,'screening-' + link.id);

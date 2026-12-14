@@ -322,6 +322,17 @@ try {
   assert.match(markup, /Untitled program/);
   assert.ok(markup.includes('src="https://watch.streamyourfilm.com/embed/' + id));
   assert.doesNotMatch(markup, /test-secret|test-bucket/);
+  const screening = await call('createScreener', maker.owner, id, 'sample-cut', {
+    label:'Test screening', emails:[], password:'fixture-hash', sharedPassword:'test-screening-password',
+    individual:false, allowance:null, deadline:Date.now()+86400000
+  });
+  assert.equal(await call('screeningPassword', maker.owner, id, screening), 'test-screening-password');
+  assert.equal(await call('screeningPassword', 'other', id, screening), null);
+  const screeningPage = await (await get('/setup/dashboard?film=' + id + '&tab=screeners', cookie)).text();
+  assert.match(screeningPage, /data-show-password/);
+  assert.doesNotMatch(screeningPage, /test-screening-password|fixture-hash/);
+  await call('manageScreener', maker.owner, id, screening, 'revoke');
+  assert.equal(await call('screeningPassword', maker.owner, id, screening), null);
   for (const [section, expected] of [['price', /Leave a price blank/], ['screeners', /Create screening link/], ['analytics', /No viewing data to show with these filters/]]) {
     const tab = await get('/setup/dashboard?film=' + id + '&tab=' + section, cookie);
     assert.equal(tab.status, 200);

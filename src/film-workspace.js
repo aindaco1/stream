@@ -135,8 +135,14 @@ export function screeningManager(store, owner, film, csrf, viewer) {
           : `<div class="link-copy">
         <label>Private screening URL<input readonly value="${h(viewer + '/s/' + link.token + '/')}"></label>
         <button type="button" data-copy-screening aria-label="Copy link for ${h(link.label)}" hidden>Copy link</button><span role="status"></span></div>`}
-        ${form(controls + `<button class="secondary" name="action" value="${link.state === 'active' ? 'pause' : 'resume'}">${link.state === 'active' ? 'Pause' : 'Resume'}<span class="info-caption"> ${h(link.label)}</span></button>
+        ${link.hasPassword && !link.canRevealPassword ? '<p class="hint">This older link’s password can’t be shown. If you’ve lost it, create a new link and revoke this one.</p>' : ''}
+        ${form(controls + `${link.canRevealPassword ? `<button type="button" class="secondary" data-show-password hidden aria-expanded="false" aria-controls="password-${h(link.id)}"><span>Show password</span><span class="info-caption"> for ${h(link.label)}</span></button>` : ''}
+          <button class="secondary" name="action" value="${link.state === 'active' ? 'pause' : 'resume'}">${link.state === 'active' ? 'Pause' : 'Resume'}<span class="info-caption"> ${h(link.label)}</span></button>
           <button class="secondary" name="action" value="revoke">Revoke link<span class="info-caption"> for ${h(link.label)}</span></button>`, 'inline-actions')}
+        ${link.canRevealPassword ? `<div class="link-copy" id="password-${h(link.id)}" hidden>
+          <label>Screening password<input readonly autocomplete="off" spellcheck="false"></label>
+          <button type="button" data-copy-password aria-label="Copy password for ${h(link.label)}">Copy password</button>
+          <span role="status"></span></div><span class="hint" data-password-error role="status"></span>` : ''}
         ${link.guests.map(guest => form(controls + hidden('email', guest.email) + `<span>${h(guest.email)}${mark(guest.watermarkCode)}</span>
           <button class="secondary" name="action" value="remove">Remove access<span class="info-caption"> for ${h(guest.email)} to ${h(link.label)}</span></button>
           ${screeningProgress(guest)}`, 'inline-actions guest-access')).join('')}` : ''}

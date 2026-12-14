@@ -37,6 +37,8 @@ In **Screening Links**, add up to 100 addresses under **Invited emails**. Type a
 
 Choose **Send invitations** to email each guest a separate link and the optional password. While the link is active, guests can use it on another device if they have screenings left. Links last 30 days by default, adjustable from 1 to 365 days. The link identifies the invitation. If someone forwards the email, the next person’s viewing counts toward the same limit and appears under the original address. Earlier links that asked guests to request a one-time email still work as before.
 
+Under **Shared links**, the filmmaker can choose **Show password** and **Copy password** on new active or paused screenings. Looking up a password doesn’t send email, grant access or count as a visit. The viewer check still uses a salted hash. The dashboard fetches a separate encrypted copy on demand, scoped to the owner, title and link. Revoking the link deletes that copy. Expiration blocks the lookup immediately and the next cleanup deletes the copy. Earlier links only have a hash.
+
 The player explains what the filmmaker sees before the guest presses **Play film and share progress** or **Play program and share progress**. Reporting applies to every new screening by invitation, including new starts on existing links. An earlier session keeps its original setting until it ends. We don’t reconstruct past activity.
 
 ## Reading Shared links

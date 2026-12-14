@@ -256,18 +256,71 @@ for (const form of document.querySelectorAll('.screen-create form')) {
   complete();
 }
 
-for (const button of document.querySelectorAll('[data-copy-screening]')) {
+// Fetch just the requested shared password. Clear the value on hide, including
+// when a browser keeps this page in its back/forward cache.
+let hidePassword;
+window.addEventListener('pagehide', () => hidePassword?.());
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidePassword?.(); });
+for (const button of document.querySelectorAll('[data-show-password]')) {
+  const row = document.getElementById(button.getAttribute('aria-controls'));
+  const error = button.closest('.screen-link').querySelector('[data-password-error]');
+  const input = row.querySelector('input');
+  const label = button.firstElementChild;
+  let timer;
+  function hide() {
+    clearTimeout(timer);
+    input.value = '';
+    row.hidden = true;
+    row.querySelector('[role=status]').textContent = '';
+    label.textContent = 'Show password';
+    button.setAttribute('aria-expanded', 'false');
+    hidePassword = undefined;
+  }
+  button.hidden = false;
+  button.closest('details.dashboard-film')?.addEventListener('toggle', event => {
+    if (!event.target.open && hidePassword === hide) hide();
+  });
+  button.addEventListener('click', async () => {
+    if (button.hasAttribute('aria-busy')) return;
+    if (!row.hidden) return hide();
+    hidePassword?.();
+    hidePassword = hide;
+    error.textContent = '';
+    button.setAttribute('aria-busy', 'true');
+    try {
+      const body = new URLSearchParams(new FormData(button.form));
+      body.set('action', 'reveal-password');
+      const response = await fetch(button.form.getAttribute('action'), { method:'POST', body, cache:'no-store', redirect:'error' });
+      if (!response.ok) throw Error();
+      const {password} = await response.json();
+      if (hidePassword !== hide || document.hidden) return;
+      input.value = password;
+      row.hidden = false;
+      label.textContent = 'Hide password';
+      button.setAttribute('aria-expanded', 'true');
+      timer = setTimeout(hide, 30000);
+    } catch {
+      if (hidePassword === hide) {
+        hide();
+        error.textContent = 'Couldn’t show the password. Reload the dashboard and try again.';
+      }
+    } finally { button.removeAttribute('aria-busy'); }
+  });
+}
+
+for (const button of document.querySelectorAll('[data-copy-screening], [data-copy-password]')) {
   button.hidden = false;
   const row = button.closest('.link-copy');
   const input = row.querySelector('input');
+  const password = button.hasAttribute('data-copy-password');
   button.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(input.value);
-      row.querySelector('[role=status]').textContent = 'Link copied.';
+      row.querySelector('[role=status]').textContent = password ? 'Password copied.' : 'Link copied.';
     } catch {
       input.focus();
       input.select();
-      row.querySelector('[role=status]').textContent = 'Copy the selected link.';
+      row.querySelector('[role=status]').textContent = password ? 'Copy the selected password.' : 'Copy the selected link.';
     }
   });
 }

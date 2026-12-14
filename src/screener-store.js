@@ -2,15 +2,18 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { randomToken } from '@dustwave/worker-core/crypto';
 
 import { isProgramId, validRights } from './program-store.js';
+import { openJson, sealJson } from './vault.js';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const retention = 30 * 86400000;
+const passwordIdentity = (owner, film, id) => ['screening-password', owner, film, id];
 
 export function screenerStore(db, key, transaction) {
   const sql = (text) => db.prepare(text);
   db.exec(`CREATE TABLE IF NOT EXISTS screening_links(id TEXT PRIMARY KEY, owner TEXT NOT NULL, film TEXT NOT NULL, revision TEXT NOT NULL,
     label TEXT NOT NULL, password TEXT, deadline INTEGER NOT NULL, allowance INTEGER, individual INTEGER NOT NULL,
     restricted INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'active', watermark INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS screening_passwords(link TEXT PRIMARY KEY, value BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS screening_funnel(owner TEXT,film TEXT,revision TEXT,day TEXT,visits INTEGER,admissions INTEGER,PRIMARY KEY(owner,film,revision,day));
     CREATE TABLE IF NOT EXISTS screening_link_daily(link TEXT,day TEXT,film TEXT,visits INTEGER DEFAULT 0,
       admissions INTEGER DEFAULT 0,starts INTEGER DEFAULT 0,seconds INTEGER DEFAULT 0,complete INTEGER DEFAULT 0,
@@ -195,7 +198,7 @@ export function screenerStore(db, key, transaction) {
       const link = active(id);
       if (link) countFunnel(link, 1, 0);
     },
-    createScreener(owner, film, revision, { label, password, deadline, allowance, individual, emails, invitations, id = randomUUID(), watermark = false }, programVersion) {
+    createScreener(owner, film, revision, { label, password, sharedPassword, deadline, allowance, individual, emails, invitations, id = randomUUID(), watermark = false }, programVersion) {
       return transaction(() => {
         // The form ID makes a double submit a no-op, including while delivery is pending.
         if (invitations && sql('SELECT 1 FROM screening_links WHERE id=? AND owner=? AND film=?').get(id, owner, film)) return;
@@ -207,16 +210,29 @@ export function screenerStore(db, key, transaction) {
         }
         sql(`INSERT INTO screening_links(id,owner,film,revision,label,password,deadline,allowance,individual,restricted,watermark)
           VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,owner,film,revision,label,password,deadline,allowance,Number(individual),Number(emails.length > 0),Number(watermark));
+        // Viewer authentication still uses only the salted hash on screening_links.
+        if (password && sharedPassword) sql('INSERT INTO screening_passwords(link,value) VALUES(?,?)')
+          .run(id, sealJson(key, passwordIdentity(owner, film, id), sharedPassword));
         for (const email of emails) sql('INSERT INTO screening_guests(link,email,invitation) VALUES(?,?,?)')
           .run(id, email, invitations ? hash(invitations.get(email)) : null);
         return id;
       });
     },
     screeningToken,
+    screeningPassword(owner, film, id) {
+      const row = sql(`SELECT p.value FROM screening_passwords p JOIN screening_links l ON l.id=p.link
+        WHERE l.owner=? AND l.film=? AND l.id=? AND l.password IS NOT NULL
+        AND l.state IN ('active','paused') AND l.deadline>?`).get(owner, film, id, Date.now());
+      if (!row) return null;
+      try { return openJson(key, passwordIdentity(owner, film, id), row.value); }
+      catch { return null; }
+    },
     discardInvitations(owner, id) {
       transaction(() => {
-        if (sql('DELETE FROM screening_links WHERE id=? AND owner=? AND restricted=1').run(id, owner).changes)
+        if (sql('DELETE FROM screening_links WHERE id=? AND owner=? AND restricted=1').run(id, owner).changes) {
           sql('DELETE FROM screening_guests WHERE link=?').run(id);
+          sql('DELETE FROM screening_passwords WHERE link=?').run(id);
+        }
       });
     },
     screeningProgramVersions(owner, program) {
@@ -246,8 +262,9 @@ export function screenerStore(db, key, transaction) {
         sql(
           `SELECT 1 FROM screening_progress WHERE expires<=? UNION ALL
            SELECT 1 FROM screening_devices WHERE verifiedUntil<? UNION ALL SELECT 1 FROM screening_codes WHERE expires<?
-           UNION ALL SELECT 1 FROM screening_links l WHERE (l.deadline<? OR l.state='revoked')
-           AND EXISTS(SELECT 1 FROM screening_guests g WHERE g.link=l.id) LIMIT 1`
+           UNION ALL SELECT 1 FROM screening_links l WHERE (l.deadline<=? OR l.state='revoked')
+           AND (EXISTS(SELECT 1 FROM screening_guests g WHERE g.link=l.id)
+             OR EXISTS(SELECT 1 FROM screening_passwords p WHERE p.link=l.id)) LIMIT 1`
         ).get(now, now, now, now)
       );
     },
@@ -259,13 +276,15 @@ export function screenerStore(db, key, transaction) {
       sql('DELETE FROM screening_codes WHERE expires<?').run(now);
       sql('DELETE FROM screening_limits WHERE since<?').run(now - 60000);
       const closed = "(SELECT id FROM screening_links WHERE deadline<=? OR state='revoked')";
-      for (const table of ['screening_guests', 'screening_devices', 'screening_codes', 'screening_counts']) {
+      for (const table of ['screening_guests', 'screening_devices', 'screening_codes', 'screening_counts', 'screening_passwords']) {
         sql('DELETE FROM ' + table + ' WHERE link IN ' + closed).run(now);
       }
     },
     screeningLinks(owner, film) {
       return sql(
-        'SELECT id,label,state,deadline,allowance,individual,revision,restricted,watermark, password IS NOT NULL AS hasPassword FROM screening_links WHERE owner=? AND film=? ORDER BY rowid DESC'
+        `SELECT id,label,state,deadline,allowance,individual,revision,restricted,watermark, password IS NOT NULL AS hasPassword,
+          EXISTS(SELECT 1 FROM screening_passwords p WHERE p.link=l.id) AS canRevealPassword
+          FROM screening_links l WHERE owner=? AND film=? ORDER BY rowid DESC`
       )
         .all(owner, film)
         .map(row => {
@@ -297,7 +316,10 @@ export function screenerStore(db, key, transaction) {
         });
       const state = { pause: 'paused', resume: 'active', revoke: 'revoked' }[action];
       return transaction(() => {
-        if (state === 'revoked') sql('DELETE FROM screening_progress WHERE link=?').run(id);
+        if (state === 'revoked') {
+          sql('DELETE FROM screening_progress WHERE link=?').run(id);
+          sql('DELETE FROM screening_passwords WHERE link=?').run(id);
+        }
         return Boolean(state && sql("UPDATE screening_links SET state=? WHERE id=? AND state!='revoked'").run(state, id).changes);
       });
     },

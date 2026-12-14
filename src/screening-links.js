@@ -53,6 +53,7 @@ export async function createScreeningLink(store, owner, film, form, delivery) {
     allowance,
     individual: form.scope === 'person',
     watermark: form.watermark === 'on',
+    sharedPassword: password,
     password: password ? salt + '.' + (await scrypt(password, salt, 32)).toString('hex') : null
   }, film.version);
   if (!id || !invitations) return id;

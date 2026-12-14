@@ -352,6 +352,12 @@ export async function createSetup({
       if (method!=='POST') return reject(405,'Use the screening form.');
       const form = await readForm(req, 96 * 1024); // Up to 100 URL-encoded guest addresses.
       if (form.csrf!==session.csrf) return reject(403,'Reload the screening form.');
+      if (form.action === 'reveal-password') {
+        const password = store.screeningPassword(owner, film.id, form.link || '');
+        if (!password) return reject(404, 'Screening password unavailable.');
+        return send(200, 'application/json', JSON.stringify({password}),
+          {...commonHeaders, 'Cache-Control':'private, no-store', 'Cross-Origin-Resource-Policy':'same-origin'});
+      }
       if (form.action==='create') {
         if (film.archived) return reject(409,'Restore this title before creating a screening link.');
         if (isProgramId(film.id)) {
