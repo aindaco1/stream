@@ -13,7 +13,7 @@
   <main aria-labelledby="film-title">
     {{masthead}}
     <div class="video-stage">
-      <video controls playsinline preload="none"{{poster}}{{previewSource}} aria-label="{{title}}"></video>
+      <video playsinline preload="none"{{poster}}{{previewSource}} aria-label="{{title}}"></video>
       <button type="button" id="start-video" aria-label="Play in player" hidden><span aria-hidden="true"></span></button>
       <div class="video-tools" role="group" aria-label="Video options">
         <button id="previous-title" class="video-tool" type="button" aria-label="Previous title" title="Previous title" hidden><span class="skip-title-icon previous" aria-hidden="true"></span></button>
@@ -28,7 +28,7 @@
     </div>
     <div class="details">
       <div class="title-block">{{detailsTitle}}<p id="program-now" role="status" hidden></p></div>
-      {{filmInfo}}
+      {{playerFallback}}{{filmInfo}}
       <button type="button" id="play">Play {{preview}}-second preview</button>{{exampleOffers}}
     </div>
     <section id="purchase" aria-label="Film offers" hidden>

@@ -166,7 +166,8 @@ const publisher = createServer((req, res) => {
     const layout = embedLayout(app + '/embed/' + offer.id, [], [], offer === program.offer, 'marquee', offer.lineup?.length);
     const code = iframeCode(layout, offer.title);
     const permissions = 'allow-scripts allow-same-origin ' + (mode === 'blocked' ? 'allow-forms' : 'allow-popups allow-popups-to-escape-sandbox');
-    const content = mode === 'stripped' ? code.replace(/ style="[^"]*"/, '') : mode === 'url' ?
+    const content = mode === 'restricted' ? code.replace('<iframe ', '<iframe sandbox="allow-scripts" ') :
+      mode === 'stripped' ? code.replace(/ style="[^"]*"/, '') : mode === 'url' ?
       `<iframe src="${escapeHtml(layout.src)}" width="100%" height="600" frameborder="0"></iframe>` :
       `<iframe sandbox="${permissions}" srcdoc="${escapeHtml(code)}" style="width:100%;height:630px;border:0"></iframe>`;
     res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Builder</title>' + content);
@@ -600,6 +601,7 @@ async function checkBankReturn(context, storage) {
   const site = await context.newPage();
   await site.goto(host + '/builder/url');
   const player = site.frameLocator('iframe').first();
+  await player.locator('#download[target]').waitFor({ state: 'attached' });
   await player.locator('#rent').click();
   await player.locator('#confirm-payment').waitFor();
   const [tab] = await Promise.all([context.waitForEvent('page'), player.locator('#checkout-tab').click()]);
@@ -638,7 +640,15 @@ async function checkBuilders(context) {
     const player = () => page.frame({url: url => url.pathname === '/embed/' + id});
     await waitFor(player, 'The builder must load the player.');
     const frame = player();
-    await frame.locator('#download[target]').waitFor({ state: 'attached' });
+    if (mode === 'restricted') {
+      const address = frame.locator('#player-fallback input');
+      await address.waitFor();
+      assert.equal(await address.inputValue(), frame.url());
+      assert.ok(await frame.locator('#play').isHidden());
+    } else {
+      await frame.locator('#download[target]').waitFor({ state: 'attached' });
+      assert.equal(await frame.locator('#player-fallback').count(), 0);
+    }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     return frame;
@@ -652,6 +662,7 @@ async function checkBuilders(context) {
     assert.ok(await frame.locator('#card-form').isHidden());
     return tab;
   }
+  await builder('restricted');
   await builder('url');
   await builder('stripped');
   const denied = await builder('blocked');

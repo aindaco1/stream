@@ -319,8 +319,9 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         const show = params.get('show'), style = posterChoice(params.get('poster') ?? published?.posterTemplate ?? published?.info?.posterTemplate);
         const fields = selectedFields(show || '');
         const program = spec.type === 'program' && (published ? programPresentation(published, show === null ? undefined : fields) : { title: 'Private screening', lineup: [] });
+        const discovery = embed && published?.id === id && catalog ? discoveryLink(player, origin) : '';
         const html = renderPlayer(template, { published, style, fields, program, payable, checkout, recovery, mode,
-          discovery: embed && published?.id === id && catalog ? discoveryLink(player, origin) : '',
+          discovery, playerUrl: discovery ? player.href : '',
           posterUrl: published?.thumbnail ? '/film/' + id + '/thumbnail.jpg' : '', previewSeconds: spec.previewSeconds });
         return send(200, 'text/html; charset=utf-8', html, payable ? stripePlayerHeaders : {});
       }

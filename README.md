@@ -19,7 +19,7 @@ Open a published film or program and choose the poster and details for your site
 - **Copy player link** if the site asks for a URL. Editors that accept Stream’s oEmbed response can turn it into a player. You can also link your film title or a still to the player.
 - **Copy embed code** for an HTML block. Paste the whole snippet. Repaste older code if the player is wider than the page on your phone.
 
-On WordPress, paste the code into **Custom HTML**. The regular Embed block can prevent checkout from loading. Check the published page while signed out and try it on your phone. If the bank prompt looks cramped, repaste the latest code and check the block’s mobile height. See [website builders and checkout](docs/embed-compatibility.md) for test results and the [published page check](docs/embed-compatibility.md#check-a-published-page).
+On WordPress, paste the code into **Custom HTML**. The regular Embed block can keep the player from loading. If that happens, viewers can copy the address on the poster into a new tab. Check the published page while signed out and try it on your phone. If the bank prompt looks cramped, repaste the latest code and check the block’s mobile height. See [website builders and checkout](docs/embed-compatibility.md) for test results and the [published page check](docs/embed-compatibility.md#check-a-published-page).
 
 ## Filmmaker coupons
 

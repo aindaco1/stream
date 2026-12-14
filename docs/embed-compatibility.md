@@ -50,9 +50,22 @@ On December 13, 2026 we saved a public film and a two-film program in Custom HTM
 | Failed challenge, retry, cancel and decline after successful authentication | Access stayed locked until payment succeeded. Retrying the failed challenge on the same order worked. Each of the nine paid test orders had one successful charge. We expired the unfinished sandbox sessions. |
 | Narrow film embed | At 320 px, the theme left a 272 px column. The bank form needed 429 px inside a 375 px window. The new 500 px minimum gave it 445 px. Both actions fit at 320 and 390 px. Explicit smaller oEmbed limits still win. |
 
-**Use Custom HTML on WordPress.** A URL in the ordinary Embed block stayed text in the local test. Localhost discovery doesn’t establish how a public HTTPS URL will behave. Separately, we passed Stream’s actual oEmbed response through [WordPress’s filter for unknown providers](https://developer.wordpress.org/reference/functions/wp_filter_oembed_result/). It added `sandbox="allow-scripts"`. The player lost its normal origin and couldn’t load its module. Neither title reached the offers in any of the three engines. Use Custom HTML or a direct link instead of relaxing site security.
+### Published HTTPS staging
 
-The WordPress test checked status through Stripe’s API. In a separate run, the Stripe CLI forwarded a signed sandbox event while browser polling was blocked. The webhook settled the rental. We simulated leaving the site and returning to the URL Stripe stored for the order, then verified playback. Production webhook delivery, a real banking app, wallets, physical phones and hosted builders still need separate checks. WebKit on a desktop doesn’t establish iPhone support.
+We published the same two titles on separate, temporary HTTPS sites for WordPress and Stream. The tests used WordPress 7.2 with the Ipsum theme, an administrator saving the blocks and signed-out browsers opening the published pages. Only the sample pages and player were exposed. We took both sites down after testing.
+
+**Use Custom HTML on WordPress.** Pasting a player URL into the regular Embed block worked differently over HTTPS. On localhost it stayed text. Over HTTPS WordPress discovered both titles, then [restricted the iframe](https://developer.wordpress.org/reference/functions/wp_filter_oembed_result/) to `allow-scripts`. The browser blocked the player module. Stream now shows the public player address in place of an inactive Play button. Copying that address into a new tab worked for the film in WebKit and the program in Firefox. Keep the site’s security settings in place.
+
+| Custom HTML check | Result |
+| --- | --- |
+| Film and program at 320, 390 and 1,280 px | All 18 combinations fit in Chromium, Firefox and WebKit. |
+| Inline rental in Chromium | The preview played to the offers. The bank challenge, full playback, reload and private link in a fresh session passed. |
+| New-tab checkout with touch emulation | A Chromium Pixel 7 profile bought a program. A WebKit iPhone 13 profile rented a film. Both original players unlocked and recovered after reload. The individual download and both ZIP entries matched the source files. |
+| Checkout tab closed | With payment polling blocked, Stripe CLI forwarded a signed sandbox webhook. We closed the payment tab and chose **Check payment** in the original player. Full playback and recovery passed. |
+| Cancellation, decline and retry | Cancelling the challenge and declining the payment after authentication kept playback locked. Retrying a failed challenge on the same order worked. |
+| Reconciliation | Stripe confirmed five authenticated payments with one successful charge each. A 100% coupon unlocked a rental with no charge. We expired three unfinished sessions, all unpaid. |
+
+The first rental used API polling because the local webhook relay sent the wrong host. After correcting the relay, we confirmed signed events on the other five completed orders. These checks used a real Stripe sandbox. They don’t establish production webhook delivery, a handoff to a banking app, wallet support or physical phone compatibility.
 
 ## Check a published page
 
@@ -97,7 +110,7 @@ If a site strips inline styles but permits theme CSS, give the block a class suc
 
 ## Website builders to check
 
-The local WordPress test covers one theme. All hosted checks below are still open. Record the editor, plan, theme and date. A private editor preview can behave differently from the signed-out page.
+The published WordPress test covers one theme and an administrator account. WordPress.com plans and other hosted editors still need testing. Record the editor, plan, theme and date. A private editor preview can behave differently from the signed-out page.
 
 | Platform | First route to try | What could get in the way |
 | --- | --- | --- |
@@ -111,7 +124,7 @@ The local WordPress test covers one theme. All hosted checks below are still ope
 | [Carrd](https://carrd.com/docs/building/embedding-custom-code) | Embed element with inline code | Requires Pro Standard or higher. Test publishing, mobile width and keyboard navigation. |
 | [Shopify](https://www.shopify.com/legal/terms) | Hold paid integration for a separate review | Shopify’s terms require its checkout for sales associated with the online store. Confirm an approved approach before offering a sales integration or recommending an external checkout. |
 
-Start with hosted WordPress. Squarespace, Wix and Webflow are deferred. For custom festival sites, check whether the publisher’s [frame policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-src) permits `https://watch.streamyourfilm.com`. Inspect all [ancestor frames](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) and their [sandbox restrictions](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe). Keep protections on account and private pages intact.
+Next, test WordPress.com. Squarespace, Wix and Webflow are deferred. For custom festival sites, check whether the publisher’s [frame policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-src) permits `https://watch.streamyourfilm.com`. Inspect all [ancestor frames](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) and their [sandbox restrictions](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe). Keep protections on account and private pages intact.
 
 ## Release checks
 

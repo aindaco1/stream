@@ -401,7 +401,10 @@ test('oEmbed discovery exposes only published player URLs, display choices and p
   const endpoint = value => origin + '/oembed?url=' + encodeURIComponent(value);
   const discovery = async player => {
     const html = await (await fetch(player)).text();
-    return html.match(/type="application\/json\+oembed" href="([^"]+)"/)?.[1].replaceAll('&amp;', '&');
+    const link = html.match(/type="application\/json\+oembed" href="([^"]+)"/)?.[1].replaceAll('&amp;', '&');
+    const fallback = html.match(/id="player-fallback"[^>]*>[^<]*<input readonly type="url" value="([^"]+)"/)?.[1];
+    assert.equal(fallback, link && player.replaceAll('&', '&amp;'));
+    return link;
   };
   const link = await discovery(url);
   assert.equal(new URL(link).searchParams.get('url'), url);

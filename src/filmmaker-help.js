@@ -110,7 +110,7 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       </ol>
       <ul class="faq-flow" role="list" aria-label="Where to paste your player">
         <li><strong>Wix</strong>Paste the link into Embed a site.</li>
-        <li><strong>WordPress</strong>Paste the code into Custom HTML. The regular Embed block can keep checkout from loading.</li>
+        <li><strong>WordPress</strong>Paste the code into Custom HTML. The regular Embed block can keep the player from loading. If you can’t use HTML, link your poster to the player.</li>
         <li><strong>Squarespace</strong>Use a Code block in HTML mode.</li>
         <li><strong>Webflow</strong>Paste the code into Code Embed.</li>
       </ul>

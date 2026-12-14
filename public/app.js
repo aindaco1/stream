@@ -4,6 +4,8 @@ import { attachVideoControls } from './video-controls.js';
 import { attachProgram } from './program-player.js';
 import './select-focus.js';
 
+// A sandboxed Embed block may block this entire module, including Play.
+document.getElementById('player-fallback')?.remove();
 const video = document.querySelector('video');
 const play = document.querySelector('#play');
 const stagePlay = document.querySelector('#start-video');
