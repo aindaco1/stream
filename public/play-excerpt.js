@@ -113,14 +113,17 @@ if (frame) {
   });
   const main = document.querySelector('main');
   let currentPanel;
-  new ResizeObserver(() => {
-    if (!document.body.hasAttribute('data-interacting')) return;
-    frame.height = String(Math.ceil(main.getBoundingClientRect().height) + 2);
+  function fitPanel() {
+    if (!frame.hasAttribute('src') || !document.body.hasAttribute('data-interacting')) return;
+    const height = String(Math.ceil(main.getBoundingClientRect().height) + 2);
+    if (frame.height !== height) frame.height = height;
     // On a small screen the next step can otherwise be below the dialog's fold.
     const panel = !payment.hidden ? payment : !offers.hidden ? offers : video;
     // Restoring the poster from checkout can take two layouts as its video resizes.
     if (panel === currentPanel && (panel !== offers || !video.paused)) return;
     currentPanel = panel;
     panel.scrollIntoView({ block: panel === offers ? 'end' : 'start' });
-  }).observe(main);
+  }
+  // Resizing the parent iframe during delivery can re-trigger this observer in WebKit.
+  new ResizeObserver(() => requestAnimationFrame(fitPanel)).observe(main);
 }

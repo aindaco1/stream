@@ -331,6 +331,22 @@ try {
         return problems;
       });
       for (const issue of result) issues.add(width+' '+path.replace(/[fp]-[a-f0-9-]{36}/g,id=>id[0])+' '+JSON.stringify(issue));
+      if (path === '/' && width === 320) {
+        // WebKit reported a ResizeObserver loop as the demo changed panels.
+        await page.setViewportSize({width:390, height:844});
+        await page.getByRole('link',{name:'Try the player'}).click();
+        const demo = page.frameLocator('.home-demo iframe');
+        await demo.locator('#example-offers').click();
+        for (const kind of ['rent','buy']) {
+          await demo.locator('#'+kind).click();
+          await demo.locator('#demo-confirm').click();
+          await demo.getByRole('button',{name:'Watch the full film'}).waitFor();
+          if (kind === 'rent') await demo.locator('#example-offers').click();
+        }
+        await page.getByRole('button',{name:'Close player'}).click();
+        await page.locator('.home-demo iframe[src]').waitFor({state:'detached'});
+        await page.setViewportSize({width,height});
+      }
       if (width === 1280 && path.includes('&tab=screeners')) {
         const programInvitation = path.includes(program.id);
         await page.locator('.screen-create [name=label]').fill('Guest list');
