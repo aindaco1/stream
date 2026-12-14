@@ -55,7 +55,29 @@ function viewerSlot(film) {
   return 'stream:order:' + film + ':' + publisher + ':' + position.join('.');
 }
 
-export function attachViewerCheckout(film, returnedToken, onPaid, currentRevision) {
+// Only the new viewer tab and its launching player share this port. Nothing
+// private travels through the publisher, a URL or shared browser storage.
+const handoffTimeout = 15000;
+export async function receiveCheckout(film, revision) {
+  const source = window.opener;
+  window.opener = null;
+  if (!source) return;
+  const { port1, port2 } = new MessageChannel();
+  try {
+    return await new Promise(resolve => {
+      const timeout = setTimeout(resolve, handoffTimeout);
+      port1.onmessage = ({ data }) => {
+        clearTimeout(timeout);
+        resolve(kinds.includes(data?.kind) && validToken(data.token) ? data : undefined);
+      };
+      source.postMessage({ type: 'stream:checkout', film, revision }, location.origin, [port2]);
+    });
+  } finally {
+    port1.close();
+  }
+}
+
+export function attachViewerCheckout(film, returnedToken, onPaid, currentRevision, transfer) {
   const testMode = document.body.dataset.paymentMode !== 'live';
   const rentalLabel = testMode ? 'Test rental' : 'Rental';
   const purchaseLabel = testMode ? 'Test purchase' : 'Purchase';
@@ -63,6 +85,10 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
   const panel = byId('purchase');
   const payment = byId('payment');
   const ownership = byId('ownership');
+  const tab = byId('checkout-tab');
+  const downloadHelp = byId('download-help');
+  const embedded = window !== window.top;
+  let cancelHandoff;
   const status = byId('status');
   const statusHome = status.parentElement;
   const hours = Number(document.body.dataset.rentalHours) || 48;
@@ -85,6 +111,11 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
   let attempts = {};
   try { attempts = JSON.parse(saved) || {}; } catch { /* Earlier players stored just a rental token. */ }
   if (validToken(saved)) attempts = { rent: saved, active: 'rent' };
+  if (transfer) {
+    const { kind, token, tip, coupon, needsLocation } = transfer;
+    attempts = { active: kind, [kind]: token, [kind + 'Tip']: tip, [kind + 'Coupon']: coupon,
+      [kind + 'Opened']: needsLocation ? undefined : token, [kind + 'NeedsLocation']: needsLocation };
+  }
   const knownPurchase = slot && read('localStorage', slot + ':purchase');
   const knownRental = slot && read('localStorage', slot + ':rent');
   const activeKind = kinds.includes(attempts.active) ? attempts.active : 'rent';
@@ -108,16 +139,23 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
   let returned;
   if (returnId) {
     try { returned = JSON.parse(read('sessionStorage', authSlot(returnId))); } catch { /* The original player owns the attempt. */ }
-    for (const key of ['order', 'redirect_status', 'payment_intent', 'payment_intent_client_secret']) address.searchParams.delete(key);
+  }
+  // A site can drop the order parameter on return. Still remove payment details.
+  const paymentParams = ['order', 'redirect_status', 'payment_intent', 'payment_intent_client_secret'];
+  if (paymentParams.some(key => address.searchParams.has(key))) {
+    for (const key of paymentParams) address.searchParams.delete(key);
     history.replaceState(history.state, '', address.pathname + address.search);
   }
-  let token = [returnedToken, ...(returnId ? [returned?.token] : [knownPurchase, attempts[activeKind], knownRental])].find(validToken);
+  let token = [transfer?.token, returnedToken, ...(returnId ? [returned?.token] : [knownPurchase, attempts[activeKind], knownRental])].find(validToken);
   if (returnId && token && kinds.includes(returned?.kind)) {
     attempts[returned.kind] = token;
     attempts.active = returned.kind;
     write('sessionStorage', slot, JSON.stringify(attempts));
   }
-  if (returnId && !token) status.textContent = 'Once your bank confirms, go back to the original player and choose Check payment.';
+  if (returnId && !token) {
+    status.textContent = 'If you opened a new tab, go back to the original player and choose Check payment.' +
+      (restoreTools.hidden ? '' : ' Otherwise, use Restore access with your checkout email.');
+  }
   let unlocked;
   let generation = 0;
   let instance;
@@ -164,6 +202,10 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
 
   function closeForm() {
     generation++;
+    cancelHandoff?.();
+    tab.hidden = true;
+    tab.disabled = false;
+    tab.onclick = null;
     finishLocation?.();
     changeLocation.hidden = true;
     instance?.destroy();
@@ -174,6 +216,65 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
     document.body.style.removeProperty('--checkout-viewport');
     byId('stripe-checkout').replaceChildren();
     if (status.parentElement !== statusHome) statusHome.append(status);
+  }
+
+  function openInTab(kind, rememberAttempt) {
+    if (cancelHandoff || instance?.confirming) return;
+    let child;
+    try { child = window.open('/embed/' + encodeURIComponent(film) + '#checkout', '_blank'); }
+    catch { /* A sandbox can deny a new window. */ }
+    if (!child) {
+      status.textContent = 'This site blocked the new tab. Continue here or allow pop-ups for this site and try again.';
+      return;
+    }
+    tab.disabled = true;
+    status.textContent = 'Opening the same checkout in a new tab…';
+    const timeout = setTimeout(() => {
+      cancelHandoff();
+      status.textContent = 'The new tab couldn’t connect. You can still finish checkout here.';
+    }, handoffTimeout);
+    cancelHandoff = () => {
+      window.removeEventListener('message', ready);
+      clearTimeout(timeout);
+      tab.disabled = Boolean(instance?.confirming);
+      cancelHandoff = undefined;
+    };
+    function ready({ origin, source, data, ports }) {
+      if (origin !== location.origin || source !== child || data?.type !== 'stream:checkout' || !ports[0]) return;
+      const port = ports[0];
+      if (instance?.confirming || data.film !== film || data.revision !== currentRevision?.()) {
+        cancelHandoff();
+        port.postMessage(null);
+        port.close();
+        status.textContent = 'Checkout changed. Review your order here before continuing.';
+        return;
+      }
+      if (finishLocation) rememberAttempt(true);
+      port.postMessage({ kind, token, tip: attempts[kind + 'Tip'], coupon: attempts[kind + 'Coupon'],
+        needsLocation: attempts[kind + 'NeedsLocation'] });
+      port.close();
+      closeForm();
+      showOffer();
+      status.textContent = 'Finish checkout in the new tab. Once you’ve paid, you can watch here.';
+      check.focus();
+      schedule();
+    }
+    window.addEventListener('message', ready);
+  }
+
+  // Some website builders allow clicks but suppress the form's submit event.
+  // Point to the fallback without submitting or opening another tab ourselves.
+  for (const button of [byId('confirm-payment'), byId('continue-to-payment')]) {
+    let pending;
+    button.form.addEventListener('submit', () => clearTimeout(pending));
+    button.addEventListener('click', () => {
+      if (tab.hidden || button.form.matches(':invalid')) return;
+      pending = setTimeout(() => {
+        if (tab.hidden || tab.disabled) return;
+        status.textContent = 'This site blocked the form. Open checkout in a new tab to continue.';
+        tab.focus();
+      }, 0);
+    });
   }
 
   function showLocation(retry) {
@@ -247,6 +348,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
         closeForm();
         unlocked = { token: attempt, kind: result.kind, revision: result.program?.revision };
         attempts[result.kind] = attempt;
+        delete attempts[result.kind + 'NeedsLocation'];
         attempts.active = result.kind;
         persist();
         const buying = result.kind === 'buy';
@@ -258,6 +360,8 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
         byId('save-label').textContent = buying ? 'Save purchase link' : 'Watch on another device';
         accessTools.querySelector('label').textContent = buying ? 'Private purchase link' : 'Private rental link';
         byId('access-link').value = location.origin + '/embed/' + encodeURIComponent(film) + '#attempt=' + attempt;
+        downloadHelp.hidden = true;
+        if (buying && embedded) downloadHelp.querySelector('a').href = byId('access-link').value;
         byId('rental-end').textContent = !buying && result.expiresAt ? 'Rental ends ' + new Date(result.expiresAt * 1000).toLocaleString() + '.' : '';
         if (result.title) byId('film-title').textContent = result.title;
         showOffer();
@@ -267,6 +371,8 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
         if (unlocked?.token === attempt) {
           unlocked = undefined;
           byId('access-link').value = '';
+          downloadHelp.hidden = true;
+          downloadHelp.querySelector('a').removeAttribute('href');
           ownership.hidden = accessTools.hidden = true;
           document.dispatchEvent(new Event('stream-access-ended'));
         }
@@ -314,6 +420,17 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
       validToken(attempts[active]) && attempts[active] !== unlocked?.token && attempts[active + 'Coupon'] === code;
     const previousKind = switchOffer ? active : kind;
     const previous = attempts[previousKind];
+    tab.onclick = () => openInTab(kind, rememberAttempt);
+    function rememberAttempt(needsLocation) {
+      token = validToken(attempts[kind]) ? attempts[kind] : newToken();
+      attempts[kind] = token;
+      attempts[kind + 'Tip'] = percent;
+      attempts[kind + 'Coupon'] = code;
+      attempts[kind + 'NeedsLocation'] = needsLocation;
+      attempts.active = kind;
+      persist();
+      return token;
+    }
     delay = 0;
     payment.hidden = false;
     document.body.classList.add('paying');
@@ -334,12 +451,20 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
     clearTimeout(timer);
     try {
       const hasPrevious = validToken(previous);
-      const replace = hasPrevious && (switchOffer || editLocation || code !== (attempts[kind + 'Coupon'] || '') || Number(attempts[kind + 'Tip'] || 0) !== percent);
+      const needsLocation = attempts[previousKind + 'NeedsLocation'];
+      const replace = hasPrevious && !needsLocation && (switchOffer || editLocation ||
+        code !== (attempts[kind + 'Coupon'] || '') || Number(attempts[kind + 'Tip'] || 0) !== percent);
       let viewingAddress;
       const unconfirmedLocation = hasPrevious && attempts[kind + 'Nm'] && attempts[kind + 'Opened'] !== previous;
-      if (manualNm && (!hasPrevious || replace || unconfirmedLocation)) {
+      const askLocation = !hasPrevious || replace || unconfirmedLocation || needsLocation;
+      if (manualNm && askLocation) {
+        // Switching tabs before the first order still requires a location
+        // choice. Never copy an address or skip an existing order change.
+        tab.hidden = !embedded || (hasPrevious && !needsLocation);
         viewingAddress = await showLocation(unconfirmedLocation);
         if (run !== generation) return;
+        tab.hidden = true;
+        cancelHandoff?.();
       }
       status.textContent = testMode ? 'Opening secure test checkout…' : 'Opening secure checkout…';
       if (replace) {
@@ -361,13 +486,8 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
         }
         delete attempts[previousKind];
       }
-      const attempt = token = validToken(attempts[kind]) ? attempts[kind] : newToken();
-      attempts[kind] = attempt;
-      attempts[kind + 'Tip'] = percent;
-      attempts[kind + 'Coupon'] = code;
-      if (!hasPrevious || replace || unconfirmedLocation) attempts[kind + 'Nm'] = Boolean(viewingAddress);
-      attempts.active = kind;
-      persist();
+      if (askLocation) attempts[kind + 'Nm'] = Boolean(viewingAddress);
+      const attempt = rememberAttempt(false);
       const result = await startOrder(kind, attempt, percent, viewingAddress);
       if (run !== generation) return;
       if (result.status === 'paid') { await inspect(true, true); return; }
@@ -397,6 +517,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
           ? ' + Stream tip ' + currency.format(result.tipAmount / 100) + (marketplace ? ' (tax included)' : '') : '');
         byId('order-tip').hidden = false;
       }
+      tab.hidden = !embedded;
       const [, card] = await Promise.all([stripeScript(), result.uiMode === 'elements' ? import('/payment.js') : undefined]);
       if (run !== generation) return;
       const stripe = marketplace ? window.Stripe(result.publishableKey) : window.Stripe(result.publishableKey, { stripeAccount: result.account });
@@ -412,7 +533,10 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
           throw new Error('Invalid offer');
         }
         write('sessionStorage', authSlot(result.orderId), JSON.stringify({ kind, token: attempt }));
-        form = card.createCardForm(stripe, result, schedule, complete, viewingAddress);
+        form = card.createCardForm(stripe, result, () => {
+          cancelHandoff?.();
+          schedule();
+        }, complete, viewingAddress);
       } else if (result.uiMode === 'embedded_page' || !result.uiMode) {
         schedule();
         form = await stripe.createEmbeddedCheckoutPage({ fetchClientSecret: async () => result.clientSecret, onComplete: complete });
@@ -430,6 +554,13 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
       }
     } catch (error) {
       if (run !== generation) return;
+      if (!tab.hidden) {
+        instance?.destroy();
+        instance = undefined;
+        status.textContent = 'The payment form didn’t load. Open checkout in a new tab to try the same order.';
+        tab.focus();
+        return;
+      }
       closeForm();
       if (error.code === 'coupon_invalid' && coupon) {
         showOffer();
@@ -476,13 +607,17 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
   async function downloadFile(url, button) {
     if (button.disabled) return;
     button.disabled = true;
+    if (embedded) {
+      button.parentElement.after(downloadHelp);
+      downloadHelp.hidden = false;
+    }
     try {
       const receipt = await purchaseReceipt();
       download.action = url;
       download.elements.receipt.value = receipt;
       if (!target.isConnected) ownership.append(target);
       HTMLFormElement.prototype.submit.call(download);
-      status.textContent = 'Your file download is starting.';
+      status.textContent = 'Download requested.';
     } catch {
       status.textContent = 'Your download could not start. Check your connection and try again.';
     } finally {
@@ -490,8 +625,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
       button.disabled = false;
     }
   }
-  download.addEventListener('submit', event => {
-    event.preventDefault();
+  download.querySelector('button').addEventListener('click', () => {
     downloadFile(download.dataset.path || '/film/' + encodeURIComponent(film) + '/download', download.querySelector('button'));
   });
   target.addEventListener('load', () => {
@@ -521,7 +655,9 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
     } catch { byId('restore-feedback').textContent = 'We couldn\'t request a link. Please try again.'; }
     finally { button.disabled = false; }
   });
-  if (token) {
+  if (transfer) {
+    open(transfer.kind);
+  } else if (token) {
     showOffer();
     inspect(true, Boolean(returnId));
   }

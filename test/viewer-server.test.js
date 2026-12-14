@@ -385,3 +385,57 @@ test('public subtitles follow the preview cutoff and paid renditions follow the 
   spec.revision = 'r2';
   assert.equal((await get('play/subtitles/s2.vtt', 'granted')).status, 403);
 });
+
+test('oEmbed discovery exposes only published player URLs, display choices and public metadata', async t => {
+  const film = { id: 'movie', title: 'A "film" <&>', owner: 'Private Owner', info: { synopsis: 'Show this' } };
+  const program = { id: 'lineup', title: 'Shorts', type: 'program', revision: 'hidden-revision',
+    lineup: [{ id: film.id, title: film.title, duration: 20, size: 5000 }] };
+  let published = true;
+  const service = await makeServer(null, { catalog: {
+    get: (id, { entitled }) => (published || entitled) && [film, program].find(item => item.id === id)
+  } });
+  await new Promise(resolve => service.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => service.close(resolve)));
+  const origin = 'http://127.0.0.1:' + service.address().port;
+  const url = origin + '/embed/movie?poster=marquee&show=synopsis';
+  const endpoint = value => origin + '/oembed?url=' + encodeURIComponent(value);
+  const discovery = async player => {
+    const html = await (await fetch(player)).text();
+    const link = html.match(/type="application\/json\+oembed" href="([^"]+)"/)?.[1].replaceAll('&amp;', '&');
+    const fallback = html.match(/id="player-fallback"[^>]*>[^<]*<input readonly type="url" value="([^"]+)"/)?.[1];
+    assert.equal(fallback, link && player.replaceAll('&', '&amp;'));
+    return link;
+  };
+  const link = await discovery(url);
+  assert.equal(new URL(link).searchParams.get('url'), url);
+  const response = await fetch(link);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /^application\/json/);
+  const data = await response.json();
+  assert.deepEqual([data.version, data.type, data.title, data.width, data.height], ['1.0', 'video', film.title, 640, 658]);
+  assert.ok(data.html.includes(url.replace('&', '&amp;')));
+  assert.match(data.html, /min-height:500px;max-height:658px/);
+  assert.match(data.html, /title="A &quot;film&quot; &lt;&amp;&gt;"/);
+  assert.doesNotMatch(JSON.stringify(data), /Private Owner|Show this|hidden-revision/);
+  const lineup = await discovery(origin + '/embed/lineup?poster=broadside&show=none');
+  const small = await (await fetch(lineup + '&maxwidth=320&maxheight=120')).json();
+  assert.deepEqual([small.width, small.height, small.title], [320, 120, program.title]);
+  assert.match(small.html, /max-width:320px.*min-height:120px;max-height:120px/);
+  assert.doesNotMatch(JSON.stringify(small), /hidden-revision|movie|film"/);
+  assert.equal((await fetch(link, { method: 'HEAD' })).status, 200);
+  assert.equal((await fetch(link, { method: 'POST' })).status, 405);
+  assert.equal((await fetch(endpoint(url) + '&format=xml')).status, 501);
+  for (const extra of ['&maxwidth=0', '&maxheight=-2', '&maxwidth=auto', '&url=x']) {
+    assert.equal((await fetch(link + extra)).status, 400);
+  }
+  for (const invalid of ['https://other.example/embed/movie', origin + '/s/private', origin + '/embed/unknown',
+    url + '#attempt=private', url + '&show=credits', url + '&order=private', origin + '/embed/movie?poster=private',
+    origin.replace('://', '://user@') + '/embed/movie']) {
+    assert.equal((await fetch(endpoint(invalid))).status, 404);
+  }
+  assert.equal(await discovery(url + '&order=private'), undefined);
+  published = false;
+  assert.equal(await discovery(url), undefined);
+  assert.equal((await fetch(link)).status, 404);
+  assert.equal((await fetch(lineup)).status, 404);
+});

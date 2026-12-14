@@ -1,6 +1,6 @@
 {
   "name": "dustwave-stream",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -19,6 +19,7 @@
     "check:setup": "node scripts/check-setup-browser.js",
     "viewers": "node --env-file-if-exists=.env src/viewer-server.js",
     "check:viewer-checkout": "node scripts/check-viewer-checkout.js",
+    "check:embed": "node scripts/check-published-embed.js",
     "check:edge": "node scripts/check-edge-workspace.js",
     "check:quality": "node scripts/check-workspace-quality.js"
   },

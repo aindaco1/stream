@@ -34,12 +34,15 @@ export function embedLayout(base, fields, populated, program = false, style, lin
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => entities[char]);
 
-export function posterFrameStyle(height) {
-  return `width:100%;max-width:640px;height:auto;aspect-ratio:640/${height};min-height:${height - 180}px;max-height:${height}px;border:0`;
+export function posterFrameStyle(height, width = 640) {
+  // Leave room for the bank prompt on narrow pages, within the host's height limit.
+  const minimum = Math.min(height, Math.max(500, height - 180));
+  return `width:100%;max-width:${width}px;height:auto;aspect-ratio:${width}/${height};min-height:${minimum}px;max-height:${height}px;border:0;box-sizing:border-box;display:block`;
 }
 
-export function iframeCode({ src, height }, title, responsive = true) {
-  return `<iframe src="${escapeHtml(src)}" title="${escapeHtml(title)}" width="640" height="${height}" ${responsive ? `style="${posterFrameStyle(height)}" ` : ''}loading="lazy" allow="autoplay; payment; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+// Some editors keep HTML dimensions and strip the inline style.
+export function iframeCode({ src, height, width = 640 }, title, responsive = true) {
+  return `<iframe src="${escapeHtml(src)}" title="${escapeHtml(title)}" width="${responsive ? '100%' : width}" height="${height}" ${responsive ? `frameborder="0" style="${posterFrameStyle(height, width)}" ` : ''}loading="lazy" allow="autoplay; payment; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
 }
 
 // Recognize explicit role labels in older free-form credits. Keep unfamiliar

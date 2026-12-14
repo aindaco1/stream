@@ -1,8 +1,18 @@
 # Stream changelog
 
-## 0.3.0 · Release candidate
+## 0.3.1 · Embeds and checkout
 
-[Audit and release checklist](docs/release-evidence/v0.3.0.md) · Changes since [0.2.0](https://github.com/aindaco1/stream/pull/46)
+[December 13, 2026](https://github.com/aindaco1/stream/releases/tag/v0.3.1) · [Verification and rollout](docs/release-evidence/v0.3.1.md)
+
+- For published films and programs, choose **Copy player link** for a website field that asks for a URL, or **Copy embed code** for HTML. Editors that support Stream’s [oEmbed discovery](docs/embed-compatibility.md#paste-a-player-link) can build the player from the link. New snippets fit narrow columns even if the editor removes inline styles.
+- Viewers can move checkout to a new tab and finish the same order. The original player checks payment before it unlocks. A buyer whose site blocks downloads can open the purchase in a new tab and try again.
+- New film embeds leave more room for bank verification on phones. Repaste the code to update an existing page. On WordPress, use Custom HTML. If the regular Embed block stops the player from loading, viewers can copy the public address into a new tab. The [published page check](docs/embed-compatibility.md#check-a-published-page) flags common layout and sandbox issues.
+- A return from the bank now clears payment parameters even if the site drops the order number. Stream checks payment with the server. A successful redirect alone can’t unlock a film.
+- The filmmaker FAQ shows where to paste a link or code and how to troubleshoot a cropped player, a stalled checkout or a blocked download.
+
+## 0.3.0 · Hosted release
+
+[December 13, 2026](https://github.com/aindaco1/stream/releases/tag/v0.3.0) · [Audit and release checklist](docs/release-evidence/v0.3.0.md) · Changes since [0.2.0](https://github.com/aindaco1/stream/pull/46)
 
 ### Dashboard, signup and earnings
 

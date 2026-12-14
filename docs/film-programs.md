@@ -1,8 +1,10 @@
 # Film programs
 
-## Managing a saved program in 0.3.0
+## Managing a saved program
 
 Open **Dashboard → Programs** and select the program directly. In **Details**, edit the lineup, title, credits, poster template, framing and subtitle tracks. Save changes and confirm distribution rights. Use **Price** for paid offers. A screening-only program can leave both prices blank.
+
+For a published program, use **Copy player link** or **Copy embed code**. The player carries your poster and detail choices. A buyer can open the purchase separately if the page blocks a file or ZIP download. See [embedding on your site](embed-compatibility.md).
 
 **Screening Links** captures the saved lineup, including opening and closing videos. A viewer uses one admission across that lineup. Publishing another edition, unpublishing and archiving preserve existing links and earlier purchases. Restore an archive to return it to the private library. Pause or revoke individual links to stop screening access. Keep the original media available.
 

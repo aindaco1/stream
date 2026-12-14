@@ -1,14 +1,25 @@
 # Stream
 
-**0.3.0 release candidate** · [Changes](CHANGELOG.md) · [Audit and release checklist](docs/release-evidence/v0.3.0.md) · [Hosting guide](docs/origin-cloudflare.md)
+**[Stream 0.3.1](https://github.com/aindaco1/stream/releases/tag/v0.3.1)** · [Changes](CHANGELOG.md) · [Release checks](docs/release-evidence/v0.3.1.md) · [Hosting guide](docs/origin-cloudflare.md)
 
 You can rent or sell a film right on your own site with Stream, an open-source player for independent filmmakers. You keep the original in your own private Cloudflare R2 bucket. Pick a preview length, set a rental or purchase price and put the player on your page. People can pay and watch there. If they buy a download, they get the original file. Stream reads that file from your bucket and prepares each segment as the viewer needs it.
 
-**What’s in 0.3.0?** Send each guest a private screening link, see how far they got and let them pick up where they left off. Prefer a shared link? You’ll see group totals. You can watermark either kind. Try the homepage demo without a card and compare what you’d keep on a sale in the FAQ. Stream covers the extra processing and tax calculation fees on platform tips for new marketplace orders.
+**What’s new in 0.3.1?** Copy a player link or the HTML for a film or program. If your site gets in the way of checkout, viewers can finish the same order in a new tab. If the bank asks for verification, Stream checks the payment before the film starts.
 
-This is the release candidate following [0.2.0](docs/release-evidence/v0.2.0.md). It includes the new platform earnings report, version 3 of the filmmaker agreement and screening privacy controls. Vimeo import stays off by default. Choose **Add a film** to upload your original.
+Send each guest a private screening link, see how far they got and let them pick up where they left off. Prefer a shared link? You’ll see group totals. You can watermark either kind. Try the homepage demo without a card and compare what you’d keep on a sale in the FAQ. Stream covers the extra processing and tax calculation fees on platform tips for new marketplace orders.
 
-Stream also supports coupons, separate SRT tracks and optional rental watermarks. See the [filmmaker FAQ](https://streamyourfilm.com/faq) for instructions and the [roadmap](ROADMAP.md) for TV playback tests, rental protection research and possible smart TV apps.
+Vimeo import stays off by default. Choose **Add a film** to upload your original.
+
+Stream also supports coupons, separate SRT tracks and optional rental watermarks. See the [filmmaker FAQ](https://streamyourfilm.com/faq) for instructions. The [roadmap](ROADMAP.md) covers a Mini player, adjustable embed height, more storage providers and TV playback.
+
+## Adding the player to a site
+
+Open a published film or program and choose the poster and details for your site.
+
+- **Copy player link** if the site asks for a URL. Editors that accept Stream’s oEmbed response can turn it into a player. You can also link your film title or a still to the player.
+- **Copy embed code** for an HTML block. Paste the whole snippet. Repaste older code if the player is wider than the page on your phone.
+
+On WordPress, paste the code into **Custom HTML**. The regular Embed block can keep the player from loading. If that happens, viewers can copy the address on the poster into a new tab. Check the published page while signed out and try it on your phone. If the bank prompt looks cramped, repaste the latest code and check the block’s mobile height. See [website builders and checkout](docs/embed-compatibility.md) for test results and the [published page check](docs/embed-compatibility.md#check-a-published-page).
 
 ## Filmmaker coupons
 
@@ -20,7 +31,7 @@ Viewers enter one code before choosing Rent or Buy. Stream calculates tips and t
 
 ## Film programs
 
-To put a short before your feature, choose **Dashboard → Create program**. Pick at least two films and put them in screening order. You can add an introduction, a closing video and a cover image. Open the program on your dashboard to change the lineup or preview in **Details**. Check the private preview. If you want to sell the program, set a rental price, a purchase price or both in **Price**, then publish and copy the embed code.
+To put a short before your feature, choose **Dashboard → Create program**. Pick at least two films and put them in screening order. You can add an introduction, a closing video and a cover image. Open the program on your dashboard to change the lineup or preview in **Details**. Check the private preview. If you want to sell the program, set a rental price, a purchase price or both in **Price**, then publish and copy the player link or embed code.
 
 Viewers pay once in the embed. **Previous title** and **Next title** move through the lineup. Captions follow the viewer’s language when a matching track is available. A purchased program includes a ZIP of the original files in order, plus individual downloads. Later lineup and price changes apply to new orders. Existing viewers keep their purchased edition while its source files remain available.
 
@@ -172,17 +183,20 @@ Embed a published film on another site with its viewer URL. Let the iframe shrin
 
 ```html
 <iframe src="https://stream.example.org/embed/f-00000000-0000-4000-8000-000000000001"
-  title="Film title" width="640" height="570" style="max-width: 100%; box-sizing: border-box"
-  allow="autoplay; fullscreen; payment" allowfullscreen></iframe>
+  title="Film title" width="100%" height="610" frameborder="0"
+  style="width:100%;max-width:640px;height:auto;aspect-ratio:640/610;min-height:500px;max-height:610px;border:0;box-sizing:border-box;display:block"
+  loading="lazy" allow="autoplay; payment; fullscreen; picture-in-picture" allowfullscreen></iframe>
 ```
 
 After the preview, viewers choose a timed rental or a one-time purchase when the filmmaker offers it. The film title, offer and total appear together in the player. Stripe hosts the email and card fields and supports browser autofill. Viewers can also type their details. The Pay button stays in view as the fields scroll in short embeds, displays the total from Stripe and accepts a single submission while confirmation is in progress. An issuer may ask for card verification. Normal card payments complete in the player. [Stripe Payment Element](https://docs.stripe.com/payments/payment-element) · [Stripe confirmation](https://docs.stripe.com/js/custom_checkout/confirm)
 
 Stream verifies the charge on the account that collected it and checks the final Stripe tax amounts before unlocking the film. Each embed keeps its own order. Rentals run from payment and show the expiry in the viewer’s local time. Buyers can watch and download the original file. All sales are final. Stream verifies payment status with Stripe and stops serving media when a payment is fully reversed or a dispute is lost. A new or renewed playback grant also rechecks Stripe if the last verified payment read is over five minutes old. An open dispute pauses access, a win restores eligible access, and Stripe adjustments appear in net revenue. Previously buffered media and completed downloads remain on the viewer’s device. [Stripe direct charges](https://docs.stripe.com/connect/direct-charges) · [Stripe test cards](https://docs.stripe.com/testing)
 
-Choose **Watch on another device** after renting, or **Save purchase link** after buying. The private link restores that order and its saved position. Anyone with a copy can use its access. Keep it out of public embed code. With recovery email configured, a viewer can also select **Restore access** and enter the email used at checkout. The emailed link expires after 15 minutes and is consumed when the viewer selects **Restore and watch**. Stream stores a keyed address fingerprint. A new device uses the same order and expiry.
+If the fields won’t load or a bank prompt needs more space, choose **Open checkout in a new tab**. The order, coupon and tip carry over. Enter payment details in the new tab. If you already tried to pay, use **Check payment** in the original player before trying again.
 
-New sandbox orders use Stripe Checkout Sessions with the Payment Element and offer card payment. Earlier orders can finish on their original checkout. Saved-card suggestions depend on the browser, its settings, and the publisher’s iframe permissions. If the publisher adds an iframe sandbox, allow scripts, same-origin access, forms and downloads for Stream. Test checkout and bank verification under the publisher’s actual embed policy. [Stripe integration security](https://docs.stripe.com/security/guide) · [Stripe card authentication](https://docs.stripe.com/payments/3d-secure)
+If a download stalls, choose **Open your purchase in a new tab** beside the download, or copy the link under **Save purchase link** into a new tab. Choose **Watch on another device** after renting, or **Save purchase link** after buying. The private link restores that order and its saved position. Anyone with a copy can use its access. Keep it out of public embed code. With recovery email configured, a viewer can also select **Restore access** and enter the email used at checkout. The emailed link expires after 15 minutes and is consumed when the viewer selects **Restore and watch**. Stream stores a keyed address fingerprint. A new device uses the same order and expiry.
+
+New sandbox orders use Stripe Checkout Sessions with the Payment Element and offer card payment. Earlier orders can finish on their original checkout. Saved-card suggestions depend on the browser, its settings, and the publisher’s iframe permissions. Check the [permissions on the specific embed](docs/embed-compatibility.md#why-the-bank-step-matters) for scripts, same-origin access, forms, downloads and opening a separate tab. Test checkout and bank verification on the published page. [Stripe integration security](https://docs.stripe.com/security/guide) · [Stripe card authentication](https://docs.stripe.com/payments/3d-secure)
 
 For a repeatable browser regression, generate the clock fixture with `npm run fixture` once, then run `npm run check:viewer-checkout`. It exercises separate publisher and player origins, real media playback, and a simulated payment provider.
 
@@ -294,6 +308,8 @@ npm run check:setup
 npm run fixture
 npm run check:viewer-checkout
 ```
+
+The checkout tests also cover an off-site bank return with and without browser storage. To check a published test page, follow the [signed-out layout check](docs/embed-compatibility.md#check-a-published-page). Use a Stripe sandbox for payment tests.
 
 CI uses the runner’s Chrome for the full rehearsal. Chrome, Firefox and WebKit check 26 views at 320, 768 and 1280 CSS pixels, including 200% text, keyboard use, reduced motion, axe rules and public link previews. The edge check verifies the production sitemap, response headers, built assets and session boundaries with disposable data. [Release checks and manual coverage](docs/release-evidence/v0.3.0.md) explain what still needs a device or provider account.
 

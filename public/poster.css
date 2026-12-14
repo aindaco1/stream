@@ -31,6 +31,11 @@ body[data-poster]:not(.paying) .details {
   display: grid; gap: .875rem; justify-content: stretch; justify-items: start;
 }
 body[data-poster] .title-block { min-width: 0; width: 100%; }
+/* Give the player module time to load before offering the public address. */
+@keyframes wait-for-player { from { visibility: hidden; } }
+#player-fallback { width: 100%; min-width: 0; font: 1rem/1.4 var(--sans); animation: wait-for-player 0s 2s backwards; }
+#player-fallback input { display: block; width: 100%; min-height: 2.75rem; margin-top: .5rem; padding: .5rem; font: inherit; }
+#player-fallback ~ #play { display: none; }
 body[data-poster] .title-block:not(:has(h1, #program-now:not([hidden]))) { display: none; }
 body[data-poster] #film-title { color: var(--ink); white-space: normal; overflow: visible; text-wrap: balance; }
 body[data-poster=marquee] #film-title {

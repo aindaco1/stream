@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  {{siteIcons}}
+  {{siteIcons}}{{discovery}}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="{{description}}">
   <title>{{title}} · Stream</title>
@@ -13,7 +13,7 @@
   <main aria-labelledby="film-title">
     {{masthead}}
     <div class="video-stage">
-      <video controls playsinline preload="none"{{poster}}{{previewSource}} aria-label="{{title}}"></video>
+      <video playsinline preload="none"{{poster}}{{previewSource}} aria-label="{{title}}"></video>
       <button type="button" id="start-video" aria-label="Play in player" hidden><span aria-hidden="true"></span></button>
       <div class="video-tools" role="group" aria-label="Video options">
         <button id="previous-title" class="video-tool" type="button" aria-label="Previous title" title="Previous title" hidden><span class="skip-title-icon previous" aria-hidden="true"></span></button>
@@ -28,7 +28,7 @@
     </div>
     <div class="details">
       <div class="title-block">{{detailsTitle}}<p id="program-now" role="status" hidden></p></div>
-      {{filmInfo}}
+      {{playerFallback}}{{filmInfo}}
       <button type="button" id="play">Play {{preview}}-second preview</button>{{exampleOffers}}
     </div>
     <section id="purchase" aria-label="Film offers" hidden>
@@ -56,7 +56,10 @@
           <p id="order-discount" hidden></p>
           <p id="order-tip" hidden></p>
           <p id="order-tax" aria-live="polite" aria-atomic="true"></p>
-          <button id="change-location" class="text-action" type="button" hidden>Change viewing location</button>
+          <div class="checkout-options">
+            <button id="change-location" class="text-action" type="button" hidden>Change viewing location</button>
+            <button id="checkout-tab" class="text-action" type="button" hidden>Open checkout in a new tab<span aria-hidden="true"> ↗</span></button>
+          </div>
         </header>
         <div id="payment-feedback">{{demoConfirm}}</div>
         <form id="viewing-location" hidden>
@@ -95,6 +98,7 @@
     </section>
     <section id="ownership" aria-label="Your purchase" hidden>
       {{downloadControl}}
+      <p id="download-help" hidden>Nothing happening? <a target="_blank" rel="noopener noreferrer">Open your purchase in a new tab</a> and try there. If the tab won’t open, copy your link under “Save purchase link”.</p>
     </section>
     <section id="program-lineup" aria-labelledby="lineup-heading" hidden>
       <h2 id="lineup-heading">In this program</h2>

@@ -105,11 +105,18 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       <ol class="faq-steps">
         <li><strong>Choose a title.</strong> On your Dashboard, open a film under <strong>Films</strong> or a lineup under <strong>Programs</strong>. Set your offer under <strong>Price</strong>.</li>
         <li><strong>Design the poster.</strong> In <strong>Details</strong>, pick Festival Broadside or Midnight Marquee. Add the director under <strong>A film by</strong> and list credits in billing order. Programs also have <strong>Curated by</strong>. Check the preview and publish.</li>
-        <li><strong>Copy embed code.</strong> Under <strong>Embed code</strong>, preview the style and details you want on this site. Copy the whole snippet.</li>
-        <li><strong>Paste it into your site.</strong> Use a <strong>Custom HTML</strong>, <strong>Embed</strong> or <strong>Code</strong> block, then publish your page. Check the preview and offers on your phone.</li>
+        <li><strong>Choose what to show.</strong> Under <strong>Embed code</strong>, preview the details you want on this site. Use <strong>Copy player link</strong> if your site asks for a URL, or <strong>Copy embed code</strong> for HTML.</li>
+        <li><strong>Try it on your phone.</strong> Paste the link or code into your site, then publish your page. Open it in a private window to check the preview and offers.</li>
       </ol>
-      <p>Seeing code instead of a player? Switch the block to HTML and make sure your site allows iframes.</p>
-      <p>Send the same code to a festival or cinema, or customize it for each site. Every player has its own checkout. Your film stays in your storage. Add the title and a short synopsis to the page so readers and search engines can find it.</p>
+      <ul class="faq-flow" role="list" aria-label="Where to paste your player">
+        <li><strong>Wix</strong>Paste the link into Embed a site.</li>
+        <li><strong>WordPress</strong>Paste the code into Custom HTML. The regular Embed block can keep the player from loading. If you can’t use HTML, link your poster to the player.</li>
+        <li><strong>Squarespace</strong>Use a Code block in HTML mode.</li>
+        <li><strong>Webflow</strong>Paste the code into Code Embed.</li>
+      </ul>
+      <p><strong>Seeing code or a blank space?</strong> Switch the block to HTML. Some plans limit embeds. If a link doesn’t turn into a player, try the code or link a still to the public player. If the bottom gets cut off, make the block taller in the mobile editor.</p>
+      <p><strong>Checkout getting stuck?</strong> Viewers can choose <strong>Open checkout in a new tab</strong>. If they’ve already tried to pay, have them choose <strong>Check payment</strong> first. If a download stalls, they can open their purchase in a new tab and download it there.</p>
+      <p>Send the same code to a festival or customize it for each site. Your film stays in your storage. Add a title and short synopsis to the page so readers and search engines can find it.</p>
     </div></section>
     <section id="payouts"><h2>Who owns my film and how do I get paid?</h2><div class="faq-answer">
       <p>You keep your film rights and set the price. Confirm you own the film or have permission to distribute it. Stream takes no cut.</p>

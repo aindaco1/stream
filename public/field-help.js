@@ -73,6 +73,7 @@ function explanation(control) {
   if (control.matches('[data-all-files]')) return fieldHelp.allFiles;
   if (control.matches('.thumbnail-editor [type=file]')) return fieldHelp.thumbnail +
     (program ? ' Without a program image, the first film\'s thumbnail appears.' : '');
+  if (control.matches('.player-link')) return 'This link opens the published player with the poster and details you chose. Anyone with the link can see the public offer.';
   if (control.matches('.embed-code')) return fieldHelp.embedCode;
   return fieldHelp[control.name];
 }
