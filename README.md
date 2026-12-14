@@ -12,7 +12,7 @@ Try the [free demo](https://streamyourfilm.com/example/market-street) without a 
 
 R2 is the only connected storage provider today. Vimeo import is off on the hosted service. Choose **Add a film** to upload an original or select one already in your bucket.
 
-Stream also supports coupons, separate SRT tracks and optional rental watermarks. See the [filmmaker FAQ](https://streamyourfilm.com/faq) for instructions. The [roadmap](ROADMAP.md) covers a Mini player, adjustable embed height, more storage providers, screening comments and further TV testing.
+Stream also supports coupons, separate SRT tracks and optional rental watermarks. See the [filmmaker FAQ](https://streamyourfilm.com/faq) for instructions. The [roadmap](ROADMAP.md) covers a Mini player, adjustable embed height, more storage providers and further TV testing. Plans for private screenings include [viewing devices and optional downloads](ROADMAP.md#planned-features--viewing-devices-and-screening-downloads) and [comments](ROADMAP.md#planned-feature--optional-comments-on-screening-links).
 
 **Filmmakers** · [Setup](#guided-filmmaker-setup) · [Private screenings](#private-screenings) · [Analytics](#screening-and-program-reports) · [Programs](#film-programs) · [Embed the player](#adding-the-player-to-a-site)
 

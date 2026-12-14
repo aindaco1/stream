@@ -8,7 +8,7 @@ const publicDescriptions = new Map([
   ['Sign up', 'Share a cut privately or rent and sell your film on your own site. You set the price and keep the rights.'],
   ['Sign in', 'Sign in to Stream with a private email link.'],
   ['Screening room', 'Find public films and programs on Stream. For a private screening, use the link the filmmaker sent you.'],
-  ['Coming Soon', 'See what we’re planning for filmmakers, from new poster designs and a smaller player to social previews and more ways to store your films.'],
+  ['Coming Soon', 'See what’s coming to Stream. Try the new player sizes and see how private notes, viewing reports and downloads could work on a screening link.'],
   ['FAQ', 'How do I put a film on my site? What does it cost? How do I get paid? Find answers about screenings, programs, storage and sales.'],
   ['Privacy policy', 'How Stream uses information when you watch, rent, buy or release a film, and how to reach us about your data.'],
   ['Filmmaker agreement', 'The terms for sharing and selling your films on Stream, including rights, storage, payments and viewer privacy.'],

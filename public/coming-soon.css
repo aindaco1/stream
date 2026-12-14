@@ -41,6 +41,36 @@
   .study-layout { grid-template-columns: 1fr; gap: .875rem; }
   .study-frame { max-width: 9rem; }
 }
+.invitation-study dl > div {
+  display: grid; grid-template-columns: 1fr auto; column-gap: .75rem;
+  padding-block: .625rem; border-top: 1px solid var(--line);
+}
+.invitation-study dl > div:last-child { padding-bottom: 0; }
+.invitation-study dt { font-weight: 600; }
+.invitation-study dd { color: var(--muted); font-size: .9375rem; }
+.invitation-study dd:last-child { grid-area: 1 / 2 / 3; align-self: center; color: var(--ink); }
+@container (width < 30rem) {
+  .invitation-study dl > div { grid-template-columns: 1fr; }
+  .invitation-study dd:last-child { grid-area: auto; }
+}
+.download-study label:has(input) {
+  justify-content: space-between; align-items: center; cursor: pointer; min-height: 2.75rem;
+}
+.download-study input[type=checkbox] {
+  appearance: none; inline-size: 3rem; block-size: 1.75rem; border-radius: 1rem;
+  background: var(--muted); margin: 0; padding: .1875rem; cursor: pointer;
+}
+.download-study input::before {
+  content: ''; display: block; width: 1.375rem; height: 1.375rem; border-radius: 50%; background: var(--paper);
+}
+.download-study input:checked { background: #fa447f; }
+.download-study input:checked::before { margin-left: auto; background: #111; }
+.download-study:has(:checked) p span:first-child,
+.download-study:has(input:not(:checked)) p span:last-child { display: none; }
+@media (forced-colors: active) {
+  .download-study input[type=checkbox] { appearance: auto; }
+  .download-study input::before { display: none; }
+}
 .social-study {
   margin: 0; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   border-radius: .75rem; overflow: hidden; border: 1px solid var(--line); background: var(--surface);

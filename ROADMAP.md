@@ -42,6 +42,42 @@ These follow-ups need a real account, an external service or a physical device.
 | Validate the audience reports | Compare a full program viewing and individual downloads with the edition and period selected. Test open and password-only links, ten-start retention and the separate daily rule for ten distinct invited addresses. Leave historical download counts unavailable. |
 | Verify real devices | Complete screen reader, mobile keyboard, touch, captions, long-film and TV handoff checks. Keep any hardware results separate from the automated checks. |
 
+## Planned features · Viewing devices and screening downloads
+
+Build these in **Screening Links → Shared links** for films and saved programs. Reuse the [invitation and group reports](docs/screening-link-analytics.md) and their [dashboard refresh](public/analytics-refresh.js). Today, screening links allow streaming only.
+
+### 1. Show what an invited guest watched on
+
+Show **iPad · Last watched May 8** beside the invited address. For a program, show the last device for each film. If someone watches most of a film on an iPhone and later plays a minute on an iPad, keep their best coverage and show the iPad as the last device. A forwarded invitation still reports under the original address.
+
+- Have the [player](public/screener.js) send one broad label with its existing progress report. Use **iPhone**, **iPad**, **Android phone**, **Android tablet** or **Laptop or desktop** when supported by [browser signals](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Browser_detection_using_the_user_agent). Use **Unknown** when ambiguous. [iPad Safari can identify itself as a Mac](https://webkit.org/blog/9674/new-webkit-features-in-safari-13/).
+- Pass the label with the invitation context to [`recordSharedProgress`](src/screener-store.js). Accept only the listed values and save the label on the existing `screening_progress` row when measured playback advances. Ignore opens, admissions, downloads and duplicate reports. Skip device collection on links without a guest list. Store no raw browser strings, IP addresses, location or fingerprints for this feature.
+
+### 2. Let a filmmaker offer a download on one link
+
+Add **Allow downloads** to the [shared film and program form](src/film-workspace.js). Store one flag on `screening_links`, off for new and existing links. Let the owner change it under **Shared links**. Explain that guests can keep a saved copy after access ends. Turning it off stops further delivery and preserves prior counts.
+
+1. Start with one film. Offer **Download screening copy** alongside **Play** after unlock. Reuse the [browser check and admission](src/screener-viewer.js). Whichever action comes first uses one screening. Retries and playback in that active session share it. A download alone records no viewing progress.
+2. Prototype streaming one MP4 from the [screening renderer](src/media.js) with the link’s watermark setting. Extract the [file delivery and cancellation logic](src/server.js) for reuse. Check the permission, guest, active session and pinned cut on the server before and during transfer. Keep originals purchase-only. If the source is streaming-only or the required mark can’t be applied, leave downloads unavailable.
+3. Apply the same action to each film in the saved lineup under one admission. Leave opening and closing clips and ZIPs out of the first version.
+
+### 3. Report downloads separately from plays
+
+Ship these figures with the download control. Count each full file Stream finishes sending, including repeats. Skip clicks, header checks, partial transfers, failures and cancellations. Offline viewing is unknown. Keep [purchase counts](src/audience.js), watch time, audience thresholds and sales unchanged.
+
+| Under Shared links | What the filmmaker sees |
+| --- | --- |
+| Personal invitation | **Downloads** and **Last download** per guest and film, even without playback. Use the existing link-specific guest ID and store these counts separately from watch progress. |
+| Open or password-only link | Totals per link and film only. Extend `screening_link_daily`. |
+
+**Before release.** Explain what the filmmaker sees before Play or Download. Update the [privacy policy](src/privacy-policy.js) and FAQ. Preserve earlier sessions’ disclosures and leave historical data blank. Apply [Delete my progress](docs/screening-link-analytics.md#privacy-and-deletion) across devices to both personal reports. Clear them on guest removal, revocation, link expiry or after 30 days, whichever comes first.
+
+**Acceptance checks.** Extend the [screening tests](test/screening-import.test.js) in three passes.
+
+- Watch on two devices, retry a progress update and delete history across both. Confirm an unplayed invitation shows no device and a password-only link shows no guest rows.
+- Compare two links to the same cut with downloads enabled on only one. Interrupt a transfer, then finish two copies without pressing Play. Expect one admission, two downloads and zero plays. Check the watermark, sync, memory use and playback during a feature-length transfer.
+- Reorder a program and verify the original link still delivers the saved films. Turning downloads off, pausing, removing a guest, revoking or expiring the link must stop delivery. Verify rentals and [purchased downloads](test/program-catalog.test.js) still work.
+
 ## Planned feature · Optional comments on screening links
 
 Use Vimeo’s review page as a reference. A viewer should be able to flag a moment in a film, and the filmmaker should be able to jump straight to it.

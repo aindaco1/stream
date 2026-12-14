@@ -176,6 +176,14 @@ try {
         assert.equal(await example.innerText(), '540 × 304 px');
         await page.locator('label[for="layout-full"]').click();
         assert.equal(await example.innerText(), '540 × 800 px');
+        const downloads = page.getByRole('switch', {name:'Allow downloads'});
+        const message = page.locator('#download-example');
+        assert.equal(await downloads.isChecked(), false);
+        assert.match(await message.innerText(), /stream the film/);
+        await downloads.press('Space');
+        assert.match(await message.innerText(), /keep a screening copy/);
+        await downloads.click();
+        assert.equal(await downloads.isChecked(), false);
       }
       if (path === '/faq') {
         await page.locator('.faq-demo img').evaluate(image => image.decode());

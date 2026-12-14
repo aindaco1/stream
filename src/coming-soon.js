@@ -61,11 +61,29 @@ function layoutExamples() {
   </fieldset>`;
 }
 
+function invitationExample() {
+  const guests = [
+    ['ines', 'iPad', 'May 8', 96],
+    ['sam', 'Android phone', 'May 7', 42],
+    ['jo', 'iPhone', 'May 6', 100]
+  ];
+  return `<figure class="faq-example invitation-study">
+    <figcaption>Sample report · Market Street</figcaption>
+    <dl>${guests.map(([name, device, date, percent]) => `<div>
+      <dt>${name}@example.com</dt>
+      <dd>${device} · Last watched ${date}</dd>
+      <dd>${percent}% watched</dd>
+    </div>`).join('')}</dl>
+  </figure>`;
+}
+
 export function comingSoon() {
   return `<h1>Coming Soon</h1>
     <p class="faq-intro">Here’s what we’re planning for your films and programs. These are early designs, and we don’t have release dates yet.</p>
     <nav class="faq-index" id="topics" aria-label="Coming Soon topics">
-      <a href="#posters">Posters</a><a href="#player">Player size</a><a href="#sharing">Social previews</a>
+      <a href="#posters">Posters</a><a href="#player">Player size</a>
+      <a href="#devices">Viewing devices</a><a href="#downloads">Screening downloads</a><a href="#comments">Comments</a>
+      <a href="#sharing">Social previews</a>
       <a href="#websites">Website builders</a><a href="#cloud">Cloud storage</a><a href="#studio">Studio storage</a>
     </nav>
     <section id="posters"><h2>Can I make the poster my own?</h2><div class="faq-answer">
@@ -77,6 +95,29 @@ export function comingSoon() {
     <section id="player"><h2>How much space will the player take up?</h2><div class="faq-answer">
       <p>Picture a full poster on your film’s website and a smaller player on a festival page. Both would sell the same film or program.</p>
       ${layoutExamples()}
+    </div></section>
+    <section id="devices"><h2>Did they watch it on a phone?</h2><div class="faq-answer">
+      <p>Somebody tells you the subtitles are too small. It helps to know what they watched your film on.</p>
+      <p>If you invite someone by email, you can already see <a href="/faq#screening-progress">how much they watched</a>. We’d add the kind of device they used the last time they watched.</p>
+      ${invitationExample()}
+      <p>We’d group laptops and desktops together. When the browser leaves us guessing, you’d see “Unknown.” We’d tell guests what we share before they press Play.</p>
+    </div></section>
+    <section id="downloads"><h2>Can I let someone download a screener?</h2><div class="faq-answer">
+      <p>A festival programmer asks for a copy to watch on the flight home. You could turn on downloads just for the link you already sent them.</p>
+      <figure class="faq-example download-study">
+        <figcaption>Sample link · Festival jury</figcaption>
+        <label>Allow downloads<input type="checkbox" role="switch" aria-describedby="download-example"></label>
+        <p id="download-example" aria-live="polite">
+          <span>Guests can stream the film while the link is active.</span>
+          <span>Guests can keep a screening copy after the link expires. If you add a watermark, it stays on the copy.</span>
+        </p>
+      </figure>
+      <p>Next to each invited email, you’d see how many times we sent the full file and the date of the last download. For a program, we’d break it down by film. Links without a guest list would still show totals only.</p>
+      <p>Once somebody has the file, we can’t tell you if they watched it.</p>
+    </div></section>
+    <section id="comments"><h2>Can I get notes on a rough cut?</h2><div class="faq-answer">
+      <p>“I’d cut here” makes a lot more sense when you know where “here” is.</p>
+      <p>With comments turned on, your guests could pause the film and leave you a private note. Click the time next to it to go straight to that spot in the cut you sent them. They could also leave a note about the whole film.</p>
     </div></section>
     <section id="sharing"><h2>What will people see when I share a link?</h2><div class="faq-answer">
       <p>Choose <strong>Copy player link</strong> and paste it into a post or message. Here’s how your film could look.</p>

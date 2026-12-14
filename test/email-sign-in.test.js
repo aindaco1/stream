@@ -178,6 +178,9 @@ test('live signup requires the live terms, preserves the previous edition and se
   assert.ok(faq.includes(live.path));
   const soon = await (await fetch(origin + '/coming-soon')).text();
   assert.match(soon, /<h1>Coming Soon<\/h1>/);
+  assert.match(soon, /id="devices".*Sample report.*iPad.*Last watched.*% watched/s);
+  assert.match(soon, /id="downloads".*Allow downloads.*last download.*totals only/s);
+  assert.match(soon, /id="comments".*private note/s);
   assert.match(soon, /Available now.*Cloudflare R2.*Planned first.*Amazon S3/s);
   assert.doesNotMatch(faq, /test cards|sandbox policy|test payments/);
   const agreement = await (await fetch(origin + live.path)).text();
