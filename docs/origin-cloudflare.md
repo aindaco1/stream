@@ -49,7 +49,7 @@ Measure cold startup, throttled queues, media errors and service duration on the
 
 ## Public pages and sharing
 
-The Worker serves the home page, FAQ, current terms, privacy policy and subprocessor list. Their canonical URLs use the fixed public origin. Build the asset directory with `node scripts/edge-assets.js` before testing the Worker. Include [the sharing image](../public/stream-social.png) in the asset manifest. The signed-in header loads separately. Keep credentials, invitation URLs, personal reports and archived agreement editions out of previews, shared caches and the sitemap.
+The Worker serves the home page, FAQ, Coming Soon, current terms, privacy policy and subprocessor list. Their canonical URLs use the fixed public origin. Build the asset directory with `node scripts/edge-assets.js` before testing the Worker. Include [the sharing image](../public/stream-social.png) in the asset manifest. The signed-in header loads separately. Keep credentials, invitation URLs, personal reports and archived agreement editions out of previews, shared caches and the sitemap.
 
 The viewer host advertises [oEmbed discovery](embed-compatibility.md#paste-a-player-link) for public players. Test a published film and program on staging. After unpublishing, confirm a fresh lookup fails. A third-party editor may retain earlier metadata. Use the [published page check](embed-compatibility.md#check-a-published-page) for the iframe itself. A successful lookup alone can’t tell you if the page allows playback or checkout.
 

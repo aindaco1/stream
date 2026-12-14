@@ -55,7 +55,7 @@ try {
   try { platformSample(ledger, store); } finally { ledger.close(); }
   const screening = '/s/' + link.token + '/';
   const dashboard = '/setup/dashboard';
-  const routes = ['/', '/faq', '/terms', '/privacy', '/subprocessors', '/admin/sign-up', '/admin/sign-in', agreementPath, '/example/market-street', screening];
+  const routes = ['/', '/faq', '/coming-soon', '/terms', '/privacy', '/subprocessors', '/admin/sign-up', '/admin/sign-in', agreementPath, '/example/market-street', screening];
   const privateRoutes = [dashboard, '/setup/dashboard/new', '/setup/settings', '/setup/settings#payments',
     '/setup/settings?section=coupons#coupons', '/setup/vimeo', '/setup/admin', '/setup/admin?maker=mesa&sort=netRevenue'];
   for (const id of [films[0],program.id]) {
@@ -155,6 +155,27 @@ try {
           }), 'Expanded headers keep whole words inside a horizontally scrollable table');
           if (width === 320) await more.uncheck();
         }
+      }
+      if (path === '/coming-soon') {
+        const posters = page.locator('.poster-studies svg');
+        assert.equal(await posters.count(), 5);
+        assert.ok(await posters.evaluateAll(items => items.every(svg =>
+          [...svg.querySelectorAll('text')].every(text => {
+            const box = text.getBBox();
+            return box.x >= 0 && box.x + box.width <= svg.viewBox.baseVal.width;
+          }))), 'Poster titles fit within their artwork');
+        const layout = name => page.getByRole('radio', {name, exact:true});
+        const example = page.locator('.study-layout:visible strong');
+        assert.ok(await layout('Full poster').isChecked());
+        await layout('Full poster').press('ArrowRight');
+        assert.ok(await layout('Height limit').isChecked());
+        assert.equal(await example.innerText(), '540 × 480 px');
+        assert.equal(await page.locator('main').evaluate(node => node.getAnimations({subtree:true}).length), 0);
+        await layout('Height limit').press('ArrowRight');
+        assert.ok(await layout('Mini').isChecked());
+        assert.equal(await example.innerText(), '540 × 304 px');
+        await page.locator('label[for="layout-full"]').click();
+        assert.equal(await example.innerText(), '540 × 800 px');
       }
       if (path === '/faq') {
         await page.locator('.faq-demo img').evaluate(image => image.decode());

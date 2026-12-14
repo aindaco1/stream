@@ -94,7 +94,7 @@ try {
   assert.doesNotMatch(publicPage, /name="email"|data-sitekey=/);
   assert.match(landing.headers.get('content-security-policy'), /media-src 'self'/);
   const site = 'https://streamyourfilm.com';
-  for (const asset of ['/setup/filmmaker-home.js', '/setup/chart.js', '/program.svg', '/market-street-still.webp', '/faq.css', '/faq-player.png', '/favicon.svg?v=2']) {
+  for (const asset of ['/setup/filmmaker-home.js', '/setup/chart.js', '/program.svg', '/market-street-still.webp', '/faq.css', '/coming-soon.css', '/faq-player.png', '/favicon.svg?v=2']) {
     const response = await mf.dispatchFetch(site + asset);
     assert.equal(response.status, 200, asset);
     assert.ok((await response.arrayBuffer()).byteLength, asset);
@@ -110,7 +110,7 @@ try {
   assert.match(await discovery.text(), /Sitemap: https:\/\/streamyourfilm\.com\/sitemap\.xml/);
   const sitemap = await mf.dispatchFetch(site + '/sitemap.xml');
   assert.match(sitemap.headers.get('content-type'), /application\/xml/);
-  const pages = ['/', '/faq', '/terms', '/privacy', '/subprocessors'];
+  const pages = ['/', '/faq', '/coming-soon', '/terms', '/privacy', '/subprocessors'];
   assert.deepEqual([...((await sitemap.text()).matchAll(/<loc>(.*?)<\/loc>/g))].map(m => m[1]), pages.map(path => site + path));
   for (const path of pages) {
     const res = await mf.dispatchFetch(site + path + '?campaign=sample');
@@ -125,7 +125,7 @@ try {
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(page.match(/<h1\b/g)?.length, 1);
     assert.doesNotMatch(page, /github\.com|Stream is open source/i);
-    for (const link of ['/terms', '/privacy', '/subprocessors'])
+    for (const link of ['/coming-soon', '/terms', '/privacy', '/subprocessors'])
       assert.ok(page.split('<footer')[1].includes('href="' + link + '"'));
     assert.match(page, /name="description" content="[^"]+"/);
   }

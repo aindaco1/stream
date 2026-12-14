@@ -47,7 +47,7 @@ Choose **Try the player** or the animated play mark on the [Stream homepage](htt
 
 Anyone can [sign up for free](https://streamyourfilm.com/admin/sign-up). Enter your email and accept the [filmmaker agreement](src/filmmaker-agreement.js). Opening the link we send you verifies your email, creates your account and takes you to Settings. Already have an account? Choose **Sign in** in the header. Both forms use Turnstile. Each email link works once and expires after 15 minutes. A filmmaker session lasts 14 days. The sign-up receipt records the agreement edition, email, request time and verification time. Version 3 has separate live and test editions. Keep previous editions available at their original URLs. Never change an existing receipt to a newer version.
 
-The footer links to the current filmmaker agreement at `/terms`, the privacy policy at `/privacy` and the list of service providers at `/subprocessors`. The sign-up form links to the exact edition you accept.
+The footer links to [Coming Soon](https://streamyourfilm.com/coming-soon), the current filmmaker agreement at `/terms`, the privacy policy at `/privacy` and the list of service providers at `/subprocessors`. The sign-up form links to the exact edition you accept.
 
 The homepage demo simulates a rental or purchase in the browser. Neither asks for a card or creates an order. Both unlock the full public-domain film, and the purchase option also offers the MP4 download. Closing the demo resets it. Published films still use the regular checkout.
 
@@ -358,7 +358,7 @@ npm run check:viewer-checkout
 
 The checkout tests also cover an off-site bank return with and without browser storage. To check a published test page, follow the [signed-out layout check](docs/embed-compatibility.md#check-a-published-page). Use a Stripe sandbox for payment tests.
 
-CI uses the runner’s Chrome for the full rehearsal. Chrome, Firefox and WebKit check 26 views at 320, 768 and 1280 CSS pixels, including 200% text, keyboard use, reduced motion, axe rules and public link previews. The edge check verifies the production sitemap, response headers, built assets and session boundaries with disposable data. [Release checks and manual coverage](docs/release-evidence/v0.3.0.md) explain what still needs a device or provider account.
+CI uses the runner’s Chrome for the full rehearsal. Chrome, Firefox and WebKit check 27 views at 320, 768 and 1280 CSS pixels, including 200% text, keyboard use, reduced motion, axe rules and public link previews. The edge check verifies the production sitemap, response headers, built assets and session boundaries with disposable data. [Release checks and manual coverage](docs/release-evidence/v0.3.0.md) explain what still needs a device or provider account.
 
 ### Optional downloader check
 

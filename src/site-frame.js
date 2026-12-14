@@ -12,11 +12,12 @@ export function faqLink(current = false, href = '/faq') {
   return `<a href="${href}"${current ? ' aria-current="page"' : ''}>FAQ</a>`;
 }
 
-export function siteFooter(home) {
+export function siteFooter(home, publicPath) {
   return `<footer class="site-footer"><div class="site-footer-inner">
     <a href="${home}" aria-label="Stream home"><img src="/dust-wave-square.webp" alt="" width="32" height="32"></a>
     <span>(ɔ) ${new Date().getUTCFullYear()} DUST WAVE</span>
-    <nav class="legal-links" aria-label="Legal">
+    <nav class="footer-links" aria-label="Footer">
+      <a href="/coming-soon"${publicPath === '/coming-soon' ? ' aria-current="page"' : ''}>Coming Soon</a>
       <a href="/terms">Filmmaker agreement</a>
       <a href="/privacy" aria-label="Privacy policy">Privacy<span> policy</span></a>
       <a href="/subprocessors">Subprocessors</a>

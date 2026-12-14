@@ -1,6 +1,6 @@
 # Will Stream work on my site?
 
-[Roadmap](../ROADMAP.md) · [Full and Mini layouts](embed-options.md) · [Stream 0.3.1](release-evidence/v0.3.1.md) · December 13, 2026
+[Roadmap](../ROADMAP.md) · [Full and Mini layouts](embed-options.md) · [Stream 0.3.1](release-evidence/v0.3.1.md) · December 14, 2026
 
 **Does your site ask for a URL or for HTML?** Open your published film or program, pick the poster and details, then choose **Copy player link** or **Copy embed code**. If your editor won’t accept either, link a still or the film title to the public player. That works even when the site blocks Stream from loading inside a page.
 
@@ -11,6 +11,26 @@ The [dashboard](../public/setup-dashboard.js) copies the public player URL with 
 Published players advertise [JSON oEmbed discovery](https://oembed.com/) in the page head. A compatible editor can request the [viewer endpoint](../src/oembed.js) with `GET /oembed?url=<encoded-player-url>&format=json`. Use the player’s own origin. The video response includes the title, dimensions and responsive iframe. Optional positive integer `maxwidth` and `maxheight` limit the size. The service only reads the public catalog and never fetches a submitted URL. After unpublishing, a fresh lookup returns 404. An editor might still have an older copy cached.
 
 Discovery doesn’t guarantee a working player. For example, [WordPress can sandbox an unfamiliar provider](https://developer.wordpress.org/reference/functions/wp_filter_oembed_result/). Check that a signed-out visitor can play a preview, see offers and finish checkout. Test the HTML block separately. Stream hasn’t been submitted to a provider directory.
+
+## Social sharing
+
+**Planned for films and programs.** A filmmaker should be able to paste the same public player link into a message, a post or a website. A compatible editor can embed the player. Other apps can show a card that opens the player.
+
+**Keep [oEmbed discovery](https://oembed.com/#section4) as the default.** Each published player already includes a link in its HTML that tells editors where to fetch the embed code. Follow the [provider guidance](https://oembed.com/#section7.1) and skip registry submission unless we can reproduce a failure in a specific app and confirm it requires a listing. A listing won’t fix an editor that discovers the player but blocks playback.
+
+### First release
+
+1. **Keep the link working.** In local tests, adding `fbclid` or `utm_source` to either kind of player removed discovery and the fallback link. Strip only known campaign parameters before [validating the public URL](../src/oembed.js). Preserve the chosen poster and visible fields. Keep rejecting unknown parameters and private URLs.
+2. **Show the filmmaker’s artwork.** Render [Open Graph](https://ogp.me/) and X card tags in the initial HTML. Use the title, visible synopsis and film or program thumbnail. Fall back to a title card. Aim for a 1200 × 630 image [under 600 KB](https://developers.facebook.com/documentation/business-messaging/whatsapp/link-previews). Include the thumbnail URL and actual dimensions in oEmbed, respecting requested size limits.
+3. **Keep previews public only.** Review the [viewer crawler rules](../worker/viewer-basics.js). Allow preview clients to fetch public cards, artwork and discovery responses. Exclude screenings, sign-in, orders and private media. Check publication on each request. Unpublishing must stop new fetches, though other apps may retain cached copies.
+
+**Check before release.** Use team-owned test titles. Compare a film and a program with and without campaign parameters. Try Facebook, LinkedIn, WhatsApp and Messages for cards, and Mastodon for oEmbed. Record card display, playback and sandbox checkout separately. Test private URLs only in local fixtures.
+
+### Follow-ups
+
+- **Optional teasers.** Test a short public clip in supported feeds and messages. Require the filmmaker’s permission, explain that people can save it and respect disabled previews. Keep payment and full playback in Stream.
+- **Artwork to download.** Offer landscape, square and vertical images, then captioned clips. Include a description filmmakers can use when sharing a page on their own site.
+- **Referral reports.** Compare visits, intentional preview starts, rentals and purchases by source or campaign in aggregate. Exclude automated fetches and show unknown sources separately.
 
 ## Why the bank step matters
 

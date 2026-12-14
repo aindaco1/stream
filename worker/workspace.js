@@ -1,5 +1,5 @@
 import { canonical, discoveryFile } from '../src/public-discovery.js';
-import { legalPage } from '../src/legal-pages.js';
+import { footerPage } from '../src/footer-pages.js';
 import playerTemplate from '../public/player.html';
 import movieSizes from '../.local/worker-assets/movie-sizes.json' with { type: 'json' };
 import { examplePath } from '../src/example-checkout.js';
@@ -134,8 +134,8 @@ export async function workspaceResponse(
         ...extra
       }
     });
-  const legal = get && legalPage(path, 'live');
-  if (legal) return response(200, legal);
+  const footerContent = get && footerPage(path, 'live');
+  if (footerContent) return response(200, footerContent);
   const redirect = (path, headers) => response(303, '', { Location: path, ...headers });
   const reject = (status, msg) => response(status, msg, { 'Content-Type': 'text/plain; charset=utf-8' });
   const formData = async () => {

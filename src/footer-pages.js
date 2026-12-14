@@ -1,4 +1,5 @@
 import { agreementFor } from './filmmaker-agreement.js';
+import { comingSoon } from './coming-soon.js';
 import { privacyPage } from './privacy-policy.js';
 import { workspacePage } from './workspace-page.js';
 
@@ -29,9 +30,10 @@ const providers = `<article class="reference-content">
 </article>`;
 
 // Footer URLs stay stable. Sign-up and receipts use the versioned agreement.
-export function legalPage(path, mode, options = {}) {
+export function footerPage(path, mode, options = {}) {
   if (path === '/privacy') return privacyPage(options);
   const page = { reference:true, publicPath:path, ...options };
+  if (path === '/coming-soon') return workspacePage('Coming Soon', null, comingSoon(), page);
   if (path === '/terms') return workspacePage('Filmmaker agreement', null, agreementFor(mode).render(), page);
   if (path === '/subprocessors') return workspacePage('Subprocessors', null, providers, page);
 }

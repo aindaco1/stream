@@ -1,6 +1,6 @@
 import { serveScreener } from './screener-viewer.js';
-import { discoveryFile, legalPaths } from './public-discovery.js';
-import { legalPage } from './legal-pages.js';
+import { discoveryFile, footerPaths } from './public-discovery.js';
+import { footerPage } from './footer-pages.js';
 import { rangeFor } from './http-range.js';
 import { workspacePage } from './setup-view.js';
 import { staticAsset } from './static-asset.js';
@@ -57,6 +57,7 @@ const assets = new Map([
   ['/play-excerpt.js', ['../public/play-excerpt.js', 'text/javascript']],
   ['/faq-player.png', ['../public/faq-player.png', 'image/png']],
   ['/stream-social.png', ['../public/stream-social.png', 'image/png']],
+  ['/coming-soon.css', ['../public/coming-soon.css', 'text/css']],
   ['/faq.css', ['../public/faq.css', 'text/css']],
   ['/setup/chart.js', ['../public/chart.js', 'text/javascript']],
   ['/filmmaker-home.css', ['../public/filmmaker-home.css', 'text/css']],
@@ -229,18 +230,18 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
       const read = req.method === 'GET' || req.method === 'HEAD';
       const discovery = setup && read && discoveryFile(path);
       if (discovery) return send(200, discovery.type, discovery.body);
-      if (setup && ((read && (path === '/' || legalPaths.includes(path) || path === '/faq')) || path === '/setup' || path.startsWith('/setup/') || accessPath(path))) {
+      if (setup && ((read && (path === '/' || footerPaths.includes(path) || path === '/faq')) || path === '/setup' || path.startsWith('/setup/') || accessPath(path))) {
         return await setup.handle(req, { path, origin, send, sendMp4 });
       }
       const hasWorkspace = workspaceOrigin && workspaceOrigin !== origin && (!publicOrigin || workspaceOrigin.startsWith('https://'));
       if (!setup && read && path === '/' && hasWorkspace) return send(303, 'text/plain', '', { Location: workspaceOrigin + '/' });
       const edition = agreementForPath(path);
-      if (path === '/faq' || legalPaths.includes(path) || edition) {
+      if (path === '/faq' || footerPaths.includes(path) || edition) {
         if (!read) return fail(405);
         if (hasWorkspace) {
           return send(303, 'text/plain', '', { Location: new URL(path, workspaceOrigin).href });
         }
-        return send(200, 'text/html; charset=utf-8', legalPage(path, mode, {viewer:true}) ?? workspacePage(path === '/faq' ? 'FAQ' : 'Filmmaker agreement', null,
+        return send(200, 'text/html; charset=utf-8', footerPage(path, mode, {viewer:true}) ?? workspacePage(path === '/faq' ? 'FAQ' : 'Filmmaker agreement', null,
           path === '/faq' ? renderFilmmakerFaq(mode, checkout?.salesTerritory, canImportVimeo(demoEnv)) : edition.render(), { faq: path === '/faq', viewer: true }),
           { 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'" });
       }

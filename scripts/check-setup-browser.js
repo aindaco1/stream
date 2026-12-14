@@ -88,7 +88,7 @@ async function checkSiteFrame(page, signOutPath, guestSignIn = false) {
   assert.ok(await appearance.evaluate(select => {
     const control = select.getBoundingClientRect();
     const footer = select.closest('.site-footer-inner');
-    const nav = footer.querySelector('.legal-links');
+    const nav = footer.querySelector('.footer-links');
     const links = [...nav.querySelectorAll('a')];
     const bounds = footer.getBoundingClientRect();
     const credit = document.createRange();
@@ -96,14 +96,14 @@ async function checkSiteFrame(page, signOutPath, guestSignIn = false) {
     const label = credit.getBoundingClientRect();
     const items = links.map(link=>link.getBoundingClientRect());
     const first = items[0], last = items.at(-1);
-    return links.map(link=>link.pathname).join(' ') === '/terms /privacy /subprocessors' &&
+    return links.map(link=>link.pathname).join(' ') === '/coming-soon /terms /privacy /subprocessors' &&
       Math.abs(control.right - bounds.right) <= 1 && label.right < control.left &&
       credit.getClientRects().length === 1 && items.every((item, i) =>
         item.left >= bounds.left - 1 && item.right <= bounds.right + 1 && item.height >= 44 &&
         (i === 0 || items[i - 1].right < item.left || items[i - 1].bottom <= item.top)) &&
-      (matchMedia('(max-width: 45rem)').matches ? first.top >= control.bottom :
+      (matchMedia('(max-width: 54rem)').matches ? first.top >= control.bottom :
         first.left > label.right && last.right < control.left && Math.abs(first.top - control.top) <= 1);
-  }), 'Legal links sit beside the appearance selector or below it on narrow screens');
+  }), 'Footer links sit beside the appearance selector or below it on narrow screens');
   if (guestSignIn) assert.equal(await banner.getByRole('link', {name:'Sign in'}).getAttribute('href'), '/admin/sign-in');
   if (signOutPath) {
     assert.equal(await logout.evaluate(button => new URL(button.form.action).pathname), signOutPath);
@@ -116,13 +116,13 @@ async function checkSiteFrame(page, signOutPath, guestSignIn = false) {
 }
 
 async function checkDemoOrderFits(frame) {
-  const spacing = await frame.locator('#payment').evaluate(async panel => {
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const { top, bottom } = panel.getBoundingClientRect();
-    return [top, innerHeight - bottom];
-  });
-  assert.ok(spacing.every(pixels => pixels >= -1 && pixels <= 40),
-    'The demo order should fit within the iframe with only its normal padding: ' + spacing);
+  // The child and its host can finish resizing on different animation frames.
+  const panel = await frame.locator('#payment').elementHandle();
+  const player = await panel.ownerFrame();
+  await player.waitForFunction(payment => {
+    const { top, bottom } = payment.getBoundingClientRect();
+    return [top, innerHeight - bottom].every(pixels => pixels >= -1 && pixels <= 40);
+  }, panel, { timeout: 1500 });
 }
 
 async function checkDemoPosition(page, origin) {
@@ -279,7 +279,7 @@ async function checkSignup(page, origin) {
   await page.getByText('Signed in as ' + email).waitFor();
   await checkSiteFrame(page, '/setup/sign-out');
   const checkPublicPages = async (signOut, dashboard) => {
-    for (const path of ['/faq', '/terms', '/privacy', '/subprocessors', agreementPath]) {
+    for (const path of ['/faq', '/coming-soon', '/terms', '/privacy', '/subprocessors', agreementPath]) {
       await page.goto(origin + path);
       await checkSiteFrame(page, signOut);
       const link = page.getByRole('banner').getByRole('link', {name:'Dashboard', exact:true});

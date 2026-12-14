@@ -2,11 +2,12 @@
 
 ## Up next for embeds and storage
 
-Today filmmakers can choose between two poster designs and copy a responsive player or link to it. Stream sizes the frame from the details and lineup. R2 is the only connected storage provider. The new poster designs, height control, Mini and additional providers below are proposals. Use the [0.3.1 compatibility checks](docs/embed-compatibility.md) as the starting point.
+Today filmmakers can choose between two poster designs and copy a responsive player or link to it. Stream sizes the frame from the details and lineup. R2 is the only connected storage provider. The social previews, new poster designs, height control, Mini and additional providers below are proposals. Use the [0.3.1 compatibility checks](docs/embed-compatibility.md) as the starting point.
 
 | Feature | What filmmakers get | First milestone |
 | --- | --- | --- |
 | [Embed compatibility across websites](docs/embed-compatibility.md) | Custom HTML passed sandbox checkout for films and programs on published HTTPS WordPress pages. The regular Embed block showed a public address viewers could copy. | Next, check WordPress.com, other themes, restricted author roles and physical phones. Revisit Squarespace, Wix and Webflow when test sites are available. |
+| [Share a film or program on social media](docs/embed-compatibility.md#social-sharing) | Use **Copy player link** for posts, messages and websites. Show the artwork, title and a short description wherever the app supports a preview. A tap opens the player and offers. | Add social cards to public players and thumbnails to oEmbed responses. Keep discovery working when apps add tracking parameters. Only revisit registry submission if a specific platform needs it. |
 | [Match the poster and player to your film](docs/poster-designs.md) | Five more designs for films and programs. Start with a black, white and gray 27 × 40 film poster. Use it as is or tweak the colors, title font and alignment. Save your look as the default for that title or use it on just one site. | Try Still Frame and Title Card on a film and a four-film program. Compare the original, customized and reset posters in the preview and pasted player on phones and desktops. |
 | [Choose how tall an embed can be](docs/embed-options.md#1-set-a-maximum-height) | Keep the full poster and credits, but decide where scrolling starts. Use a different height on each site. | Cap a long program at 480 px. Check the live preview against the pasted iframe and reach the last title, checkout and downloads. Existing embeds keep their sizing. |
 | [Mini player](docs/embed-options.md#2-build-mini) | A thumbnail, title and play button. After the preview, rent or buy and check out in the same video-sized space. Works for films and programs. | Run a rental and purchase at 640 × 360 and 320 × 180. Keep every field legible and offer a larger checkout when a bank or browser needs it. |
@@ -29,7 +30,7 @@ These follow-ups need a real account, an external service or a physical device.
 
 | Next step | Acceptance |
 | --- | --- |
-| Public previews | Check a public link on a phone. Keep invitations and sign-in links out of preview services. |
+| [Public previews](docs/embed-compatibility.md#social-sharing) | Share a test film and program on a phone. Check the card, tap through to a sandbox rental and confirm that fetching the card alone records no play. Keep invitations, sign-in links and order links out of preview services. |
 | Payments | Reconcile two otherwise identical new marketplace orders, one with a tip. Confirm the filmmaker’s net is the same and check payout, refund and platform income totals. Preserve earlier orders. |
 | Filmmaker signup | Complete signup from a real inbox. Check the version 3 receipt, arrival in Settings, storage setup and both Stripe paths. The automated signup check uses local fixtures. |
 | Homepage demo | The resize fix passed repeated mobile WebKit checks. Repeat rental, purchase and download on a physical iPhone. |

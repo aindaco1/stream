@@ -47,6 +47,7 @@ export const workspaceAssets = {
   '/play-excerpt.js': '../public/play-excerpt.js',
   '/faq-player.png': '../public/faq-player.png',
   '/stream-social.png': '../public/stream-social.png',
+  '/coming-soon.css': '../public/coming-soon.css',
   '/faq.css': '../public/faq.css',
   '/filmmaker-home.css': '../public/filmmaker-home.css',
   '/program.svg': '../public/program.svg',

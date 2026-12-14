@@ -176,6 +176,9 @@ test('live signup requires the live terms, preserves the previous edition and se
   assert.doesNotMatch(home, /test payments/);
   const faq = await (await fetch(origin + '/faq')).text();
   assert.ok(faq.includes(live.path));
+  const soon = await (await fetch(origin + '/coming-soon')).text();
+  assert.match(soon, /<h1>Coming Soon<\/h1>/);
+  assert.match(soon, /Available now.*Cloudflare R2.*Planned first.*Amazon S3/s);
   assert.doesNotMatch(faq, /test cards|sandbox policy|test payments/);
   const agreement = await (await fetch(origin + live.path)).text();
   assert.match(agreement, /charged real money/);
@@ -185,10 +188,10 @@ test('live signup requires the live terms, preserves the previous edition and se
   assert.ok(agreement.includes(live.render()));
   const providers = await (await fetch(origin + '/subprocessors')).text();
   assert.match(providers, /Cloudflare.*Resend.*Stripe.*University of New Mexico.*Vimeo/s);
-  for (const page of [home,signup,faq,agreement,current,providers]) {
+  for (const page of [home,signup,faq,soon,agreement,current,providers]) {
     assert.doesNotMatch(page, /github\.com|Stream is open source|Privacy choices/i);
     const footer = page.split('<footer')[1];
-    for (const href of ['/terms','/privacy','/subprocessors']) assert.ok(footer.includes('href="' + href + '"'));
+    for (const href of ['/coming-soon','/terms','/privacy','/subprocessors']) assert.ok(footer.includes('href="' + href + '"'));
   }
   for (const version of ['filmmaker-v2','filmmaker-test-v2']) {
     const previous = await (await fetch(origin + '/setup/agreement/' + version)).text();

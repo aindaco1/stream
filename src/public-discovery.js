@@ -1,7 +1,7 @@
 // Never derive canonical URLs from the request Host, query string or a title in the catalog.
 const site = 'https://streamyourfilm.com';
-export const legalPaths = ['/terms', '/privacy', '/subprocessors'];
-const pages = ['/', '/faq', ...legalPaths];
+export const footerPaths = ['/coming-soon', '/terms', '/privacy', '/subprocessors'];
+const pages = ['/', '/faq', ...footerPaths];
 
 export function canonical(path) {
   return pages.includes(path) ? site + path : '';

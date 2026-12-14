@@ -8,6 +8,7 @@ const publicDescriptions = new Map([
   ['Sign up', 'Share a cut privately or rent and sell your film on your own site. You set the price and keep the rights.'],
   ['Sign in', 'Sign in to Stream with a private email link.'],
   ['Screening room', 'Find public films and programs on Stream. For a private screening, use the link the filmmaker sent you.'],
+  ['Coming Soon', 'See what we’re planning for filmmakers, from new poster designs and a smaller player to social previews and more ways to store your films.'],
   ['FAQ', 'How do I put a film on my site? What does it cost? How do I get paid? Find answers about screenings, programs, storage and sales.'],
   ['Privacy policy', 'How Stream uses information when you watch, rent, buy or release a film, and how to reach us about your data.'],
   ['Filmmaker agreement', 'The terms for sharing and selling your films on Stream, including rights, storage, payments and viewer privacy.'],
@@ -29,6 +30,7 @@ function accountActions(csrf, admin) {
 
 export function workspacePage(title, csrf, content, { dashboard = false, builder = false, filmUpload = false, vimeo = false, programEditor = false, programPreview = false, admin = false, faq = false, reference = false, signIn = false, guestSignIn = true, landing = false, publicPath = landing ? '/' : '', viewer = false, screening = false, home = admin ? '/setup/admin' : '/', turnstile = false } = {}) {
   const current = ' aria-current="page"';
+  const comingSoon = publicPath === '/coming-soon';
   const url = !viewer && !csrf && canonical(publicPath);
   const pageTitle = escapeHtml(title) + ' · Stream';
   const description = escapeHtml(publicDescriptions.get(title) || '');
@@ -54,7 +56,9 @@ export function workspacePage(title, csrf, content, { dashboard = false, builder
     <link rel="stylesheet" href="/filmmaker-dark.css" media="(prefers-color-scheme: dark)" data-appearance-dark>
     ${(builder || programEditor || filmUpload) ? '<script type="module" src="/setup/poster-preview.js"></script>' : ''}
     ${landing ? '<link rel="stylesheet" href="/filmmaker-home.css"><script type="module" src="/setup/filmmaker-home.js"></script>' : ''}
-    ${faq ? '<link rel="stylesheet" href="/faq.css"><script type="module" src="/setup/chart.js"></script>' : ''}
+    ${faq || comingSoon ? '<link rel="stylesheet" href="/faq.css">' : ''}
+    ${faq ? '<script type="module" src="/setup/chart.js"></script>' : ''}
+    ${comingSoon ? '<link rel="stylesheet" href="/coming-soon.css">' : ''}
     ${screening ? '<link rel="stylesheet" href="/screening.css">' : ''}
     ${checkSession ? '<script type="module" src="/setup/header-session.js"></script>' : ''}
     ${programPreview ? '<link rel="stylesheet" href="/program-lineup.css">' : ''}
@@ -78,6 +82,6 @@ export function workspacePage(title, csrf, content, { dashboard = false, builder
         <a href="/setup/dashboard"${dashboard && !faq ? current : ''}>Dashboard</a>
         <a href="/setup/settings"${dashboard || faq || reference ? '' : current}>Settings</a>
       </div></nav>` : ''}
-    <main class="setup-shell${landing ? ' filmmaker-home' : faq ? ' reference-content' : screening ? ' screening-room' : ''}" id="main" tabindex="-1">${content}</main>
-    ${siteFooter(home)}</body></html>`;
+    <main class="setup-shell${landing ? ' filmmaker-home' : faq || comingSoon ? ' reference-content' : screening ? ' screening-room' : ''}" id="main" tabindex="-1">${content}</main>
+    ${siteFooter(home, publicPath)}</body></html>`;
 }
