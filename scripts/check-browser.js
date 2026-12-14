@@ -149,7 +149,7 @@ async function attempt(name, test) {
     tests[name] = { passed: false, error: clean(error.message) };
     process.exitCode = 1;
   }
-  console.log(name, tests[name].passed ? 'passed' : (tests[name].error || 'downloader saved rental data'));
+  console.log(name, tests[name].passed ? 'passed' : (tests[name].error || 'saved file did not match the verified public preview'));
 }
 try {
   await mkdir(path.join(profile, 'Default'));
@@ -267,8 +267,12 @@ try {
         assert.ok(outcomes.every(o => o.result !== 'saved' || (o.fullyDecoded && o.duration <= 10.001 &&
           o.streams.every(stream => stream.end <= 10.001))), 'Unauthenticated download exceeded the preview or failed validation');
       }
-      return { playback, detectedItems: ids.length, outcomes,
-        downloaderContained: paid ? outcomes.every(outcome => outcome.result !== 'saved') : true };
+      // The extension can retain the preview from before the checkout return.
+      // Only exempt an exact match to both verified public downloads.
+      const preview = tests.previewRepresentation;
+      const downloaderContained = !paid || outcomes.every(file => file.result !== 'saved' ||
+        (preview?.compared && file.fullyDecoded && file.sha256 === preview.sha256));
+      return { playback, detectedItems: ids.length, outcomes, downloaderContained };
     } finally { await popup?.close(); await page.close(); }
   }
 
