@@ -9,6 +9,7 @@
 - New film embeds leave more room for bank verification on phones. Repaste the code to update an existing page. On WordPress, use Custom HTML. If the regular Embed block stops the player from loading, viewers can copy the public address into a new tab. The [published page check](docs/embed-compatibility.md#check-a-published-page) flags common layout and sandbox issues.
 - A return from the bank now clears payment parameters even if the site drops the order number. Stream checks payment with the server. A successful redirect alone can’t unlock a film.
 - The optional downloader check distinguishes a cached public preview from a new download during a rental. Only an exact match to both verified public previews passes.
+- The homepage example now resizes between checkout steps on the next animation frame to avoid repeated layout warnings in mobile WebKit.
 - The filmmaker FAQ shows where to paste a link or code and how to troubleshoot a cropped player, a stalled checkout or a blocked download.
 
 ## 0.3.0 · Hosted release
