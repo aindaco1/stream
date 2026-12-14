@@ -21,7 +21,7 @@ const providers = `<article class="reference-content">
 
   <section><h2>Other services we contact</h2>
     <p><strong>University of New Mexico.</strong> For eligible New Mexico orders, Stream sends the street, city and ZIP code where the viewer will watch to the university’s <a href="https://grt.edacnm.org/">tax district lookup</a>. We leave the viewer’s name, email and film title out of that request.</p>
-    <p><strong>Vimeo.</strong> Where import is enabled, a filmmaker can authorize access to their Vimeo account. Vimeo receives authorization, library and file requests so Stream can copy selected videos. Watching a film in Stream doesn’t require a Vimeo connection. <a href="https://vimeo.com/legal/privacy">Vimeo privacy policy</a></p></section>
+    <p><strong>Vimeo.</strong> Filmmakers can connect their account only where <a href="/faq#vimeo">Vimeo import</a> is available. Vimeo receives authorization, library and file requests so Stream can copy selected videos. Watching a film in Stream doesn’t require a Vimeo connection. <a href="https://vimeo.com/legal/privacy">Vimeo privacy policy</a></p></section>
 
   <section><h2>Where information goes</h2>
     <p>We run Stream from New Mexico. These services may process data in the United States and other countries where they operate. A filmmaker’s storage location doesn’t determine where every request, email or payment is processed.</p>

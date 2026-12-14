@@ -1,5 +1,11 @@
 # Stream changelog
 
+## Unreleased
+
+- Clarified site compatibility, checkout in a new tab, screening limits and cost estimates on the homepage and in the FAQ. The privacy policy explains what a website editor can keep and what passes between checkout tabs.
+- When a payment field fails to load, the player points viewers to the same checkout in a new tab if that option is available. The program offer explains individual and ZIP downloads.
+- Updated filmmaker and operator guides to distinguish hosted features, sandbox results and work still on the roadmap. No change to payments, access rules or the filmmaker agreement.
+
 ## 0.3.1 · Embeds and checkout
 
 [December 13, 2026](https://github.com/aindaco1/stream/releases/tag/v0.3.1) · [Verification and rollout](docs/release-evidence/v0.3.1.md)

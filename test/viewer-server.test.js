@@ -9,6 +9,15 @@ import { createPublicFilms } from '../src/public-films.js';
 import { openSetupStore } from '../src/setup-store.js';
 import { makeServer } from '../src/server.js';
 
+test('an empty screening room directs invited guests to their link', async t => {
+  const service = await makeServer(null, { mode: 'live', catalog: { list: () => [] } });
+  await new Promise(resolve => service.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => service.close(resolve)));
+  const html = await (await fetch('http://127.0.0.1:' + service.address().port + '/screening')).text();
+  assert.match(html, /no public films or programs.*open the link the filmmaker sent you/);
+  assert.doesNotMatch(html, /Choose a title|test card|<iframe|{{screeningIntro}}/);
+});
+
 test('the public server exposes published embeds and selects checkout from the verified film record', async t => {
   const films = [
     { id: 'film-a', owner: 'Private owner A', account: 'acct_sellerA', title: 'Film <A>' },

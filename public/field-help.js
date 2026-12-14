@@ -51,7 +51,7 @@ function explanation(control) {
       days: 'The link expires this many days after you create it. Choose 1 to 365 days.',
       limit: 'Each time someone starts a new screening, it counts once. Leave this blank for unlimited screenings until the link expires.',
       watermark: 'A short code appears in the picture for four seconds each minute. Invite people by email to give each address its own code. Otherwise everyone using this link sees the same code.',
-      scope: 'If you enter 3, do you mean three screenings total or three per person? To set a limit per person, enter their email addresses.'
+      scope: 'Set a limit for the whole link or for each invited email address. A shared link has one limit for everyone.'
     }[control.name];
   }
   const program = Boolean(control.closest('.program-editor, [data-program]'));

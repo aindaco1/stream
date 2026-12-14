@@ -19,7 +19,7 @@ export function filmmakerHome(vimeoAvailable = false) {
   return workspacePage('Rent and sell independent films on your own site', null, `
     <section class="home-lead" aria-labelledby="home-title">
       <h1 id="home-title">Rent your film. <em>We take 0%<span>.</span></em></h1>
-      <p><a href="/faq#embed">Embed your film</a> on your own site. Set your price for rentals and downloads. Viewers can preview, pay and watch right there.</p>
+      <p><a href="/faq#embed">Embed your film</a> on your own site. Give people a preview, then let them rent the film or buy a download. You set the price.</p>
       <strong>How do we make money? <a href="/faq#tips">Tips.</a> That’s it.</strong>
       <div class="home-actions">
         <a class="primary-link" data-home-account href="${signUpPath}">Sign up for free</a>
@@ -50,7 +50,7 @@ export function filmmakerHome(vimeoAvailable = false) {
           </div>
         </div>
         <h2><a href="/faq#screening-links">Private screening links</a></h2>
-        <p>Pick who can watch your film. Add a password or limit views per person.</p>
+        <p>Pick who can watch your film. Invite guests by email or share a link. Add a password or limit screenings.</p>
       </article>
       <article>
         <div class="home-sample">
@@ -60,7 +60,7 @@ export function filmmakerHome(vimeoAvailable = false) {
           </div>
         </div>
         <h2><a href="/faq#dashboard-analytics">Audience analytics</a></h2>
-        <p>Where do people drop off? Compare watch time, downloads and sales by film.</p>
+        <p>See where people stop watching, what sells and which shorts they download from a program.</p>
       </article>
       <article>
         <div class="home-sample">
@@ -93,7 +93,7 @@ export function filmmakerHome(vimeoAvailable = false) {
     </nav>
     <section class="home-rights" aria-label="Film ownership">
       <h2>You keep the rights.</h2>
-      <p>Connect <a href="/faq#storage-pricing">your own storage</a> to Stream. You control your files and pay only for usage above the free limits.</p>
+      <p>Connect <a href="/faq#storage-pricing">your own storage</a> to Stream. You control your files. See <a href="/faq#request-pricing">what views might cost</a>.</p>
       <p>We never train AI on your films.</p>
     </section>
     <dialog class="home-demo" aria-label="Try the Stream player">

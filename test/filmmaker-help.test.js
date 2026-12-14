@@ -58,6 +58,20 @@ test('the public FAQ explains costs and how to sell films', () => {
     'embed code','record their screen','private access link','text subtitles','picture subtitles']) assert.ok(faq.includes(text),text);
 });
 
+test('site guidance separates tested embeds, private orders and public player links', () => {
+  const faq = renderFilmmakerFaq('live', 'worldwide');
+  const embed = faq.match(/<section id="embed">([\s\S]*?)<\/section>/)[1];
+  assert.match(embed, /Copy embed code.*Copy player link/);
+  assert.match(embed, /WordPress.*Custom HTML.*Embed block.*blocked playback/);
+  assert.match(embed, /haven’t tested.*Wix.*Squarespace.*Webflow/s);
+  assert.match(embed, /Check payment.*Open checkout in a new tab.*same order.*original tab/);
+  assert.match(embed, /purchase in a new tab.*private/);
+  assert.doesNotMatch(filmmakerHome(), /pay and watch right there|per person/);
+  const policy = privacyPage();
+  assert.match(policy, /editor.*title, player size and embed code.*after you unpublish/);
+  assert.match(policy, /new tab.*offer choices.*doesn’t pass your card details or address/);
+});
+
 test('the FAQ helps filmmakers answer playback questions in both workspaces', () => {
   for (const mode of ['live', 'test']) {
     const faq = renderFilmmakerFaq(mode, 'worldwide');
@@ -107,6 +121,9 @@ test('public feature links land on the corresponding FAQ sections and explain ac
   assert.doesNotMatch(filmmakerHome(true), /Coming soon/);
   assert.match(renderFilmmakerFaq('test', '', true), /Connect Vimeo.*Select All/s);
   assert.match(faq, /The storage-only estimate leaves out requests/);
+  assert.match(faq, /January 1, 2027.*March 15, 2027/);
+  assert.match(faq, /2027 rate.*read requests/s);
+  assert.match(faq, /watch as soon as Stream confirms payment/);
   assert.match(faq, /A private link lets people watch without paying/);
   assert.match(faq, /We don't use DRM\. We encrypt the viewing copy/);
   assert.match(faq, /some browser extensions may be able to save that copy during a rental\./);

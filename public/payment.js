@@ -1,3 +1,5 @@
+import { paymentLoadMessage } from './stripe-script.js';
+
 // Billing, contact and card data stay inside Stripe's Elements.
 function appearance(container) {
   const style = getComputedStyle(container);
@@ -86,7 +88,7 @@ export function createCardForm(stripe, order, onSubmit, complete, viewingAddress
   }
 
   function loadError() {
-    if (!destroyed) feedback('The payment form didn\'t load. Go back to the film and open checkout again.');
+    if (!destroyed) feedback(paymentLoadMessage(tab));
   }
 
   async function submit(event) {

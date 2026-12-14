@@ -198,9 +198,7 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
       const html = await readFile(new URL('../public/' + name + '.html', import.meta.url), 'utf8');
       if (name === 'player') return html;
       return html.replace('{{siteIcons}}', siteIcons).replaceAll('{{paymentMode}}', mode)
-        .replaceAll('{{checkoutLabel}}', mode === 'live' ? 'Checkout' : 'Sandbox checkout')
-        .replaceAll('{{screeningIntro}}', mode === 'live' ? 'Choose a film or program to preview, rent or buy in the player.' :
-          'Preview films and programs and try checkout with a Stripe test card.');
+        .replaceAll('{{checkoutLabel}}', mode === 'live' ? 'Checkout' : 'Sandbox checkout');
     }));
   const lookup = (id, entitled = false, revision) => catalog?.get(id, { entitled, ...(revision && {revision}) }) || (openMaker && filmSpec(id));
   const staticFiles = new Map(await Promise.all([...assets].map(async ([path, [file, type]]) =>
@@ -270,7 +268,11 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         const embeds = catalog.list().map(({ id, title }) =>
           '<iframe src="/embed/' + encodeURIComponent(id) + '" title="' + escapeHtml(title) +
           '" loading="lazy" allow="autoplay; fullscreen; encrypted-media; payment; picture-in-picture" allowfullscreen></iframe>').join('\n');
-        const content = screening.replace('{{embeds}}', () => embeds || '<p>No films available.</p>');
+        const intro = mode === 'live' ? 'Choose a title to see the available offers.' :
+          'Preview films and programs and try checkout with a Stripe test card.';
+        const content = screening.replace('{{screeningIntro}}', embeds ? intro :
+          'There are no public films or programs here right now. For a private screening, open the link the filmmaker sent you.')
+          .replace('{{embeds}}', () => embeds);
         return send(200, 'text/html; charset=utf-8', workspacePage('Screening room', null, content, {
           screening: true, viewer: true, home: hasWorkspace ? workspaceOrigin : '/'
         }), { 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'X-Robots-Tag': 'noindex' });

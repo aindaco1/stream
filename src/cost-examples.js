@@ -105,7 +105,7 @@ function usageBar(used, included, peak) {
 export function storageExamples() {
   const sizes = [10, 20, 50, 150, 250];
   return `<figure class="storage-examples">
-    <figcaption>R2 Standard storage for a full month</figcaption>
+    <figcaption>A full month of R2 Standard storage at the 2027 rate</figcaption>
     <dl>${sizes.map(gb => {
       const cost = storageEstimate({bytes:gb * 1e9, started:start}, 0, january);
       return `<div><dt>${gb} GB</dt><dd>
@@ -146,7 +146,7 @@ export function requestExamples() {
     <legend>Average time watched per view</legend>
     <div class="price-options">${[5, 15, 45, 90].map(playbackExamples).join('')}</div>
     <p class="upload-example">1 GB upload · ${upload} writes <strong>${dollars(requestCostCents(upload, writes))}</strong></p>
-    <p class="hint">More views don’t add writes. This estimate assumes ${exampleReadsPerMinute} reads per minute and no other activity on your account. The file format, how often viewers skip ahead and what’s already cached can change the count. Storage costs are separate.</p>
+    <p class="hint">This example counts the upload once. It assumes ${exampleReadsPerMinute} reads per minute and no other activity on your account. The file format, how often viewers skip ahead and what’s already cached can change the count. Storage costs are separate.</p>
   </fieldset>
   <dl class="request-examples">
     <div><dt>Reads</dt><dd>${reads.included / 1e6} million Class B requests free each month, then ${dollars(reads.cents)} per million.</dd></div>

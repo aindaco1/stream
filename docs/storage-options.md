@@ -4,7 +4,9 @@
 
 **Keep Cloudflare R2 as the default. Add Amazon S3 first.** A filmmaker with an existing private library should be able to choose a film there, send a screening link and sell it without uploading a second copy. Start with reading existing films. Enable uploads separately once Stream can safely create, resume and remove its own files.
 
-## What changes for filmmakers
+## Proposed setup for filmmakers
+
+Today the hosted service connects only to Cloudflare R2. The controls below describe the proposed flow. For the current setup, see the [storage FAQ](https://streamyourfilm.com/faq#storage).
 
 1. In **Settings → Storage**, choose **Connect storage**, pick a provider and follow its authorization flow. Ask for read access first. Explain the extra permission needed for uploads and thumbnails. Show which private bucket Stream verified and when.
 2. In **Add a film**, show the current location beside the file picker. Offer **Change** when there’s more than one connection. For read-only storage, show **Choose an existing file** and explain how to enable uploads. Reuse the same picker for program opening and closing videos.

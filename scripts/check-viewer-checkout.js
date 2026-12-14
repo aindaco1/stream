@@ -224,6 +224,7 @@ function stripeFixture(vendor) {
             change.forEach(callback => callback(session()));
           }
           frame.addEventListener('load', () => notify('ready'));
+          frame.addEventListener('error', () => notify('loaderror'));
           return {
             on(name, fn) { if (!handlers.has(name)) handlers.set(name, new Set()); handlers.get(name).add(fn); },
             mount(selector) { window.addEventListener('message', receive); (typeof selector === 'string' ? document.querySelector(selector) : selector).append(frame); },
@@ -680,6 +681,8 @@ async function checkBuilders(context) {
   await inside.locator('#confirm-payment').waitFor();
   const order = [...orders.values()].at(-1);
   assert.equal(order.tipPercent, 15);
+  await inside.locator('#payment-element iframe').dispatchEvent('error');
+  await inside.getByText(/Open checkout in a new tab to try the same order/).waitFor();
   await fillCard(inside);
   const address = inside.frameLocator('iframe[title="Test billing details"]');
   await address.getByLabel('Street address').fill('10 Mock Lane');
@@ -690,6 +693,8 @@ async function checkBuilders(context) {
   const tab = await move(inside);
   assert.equal(await tab.frameLocator('iframe[title="Test payment details"]').getByLabel('Card number').inputValue(), '');
   await tab.locator('#confirm-payment').waitFor();
+  await tab.locator('#payment-element iframe').dispatchEvent('error');
+  await tab.getByText(/Go back to the film and open checkout again/).waitFor();
   for (const width of [320, 390, 900]) {
     await tab.setViewportSize({width, height: 660});
     assert.ok(await tab.evaluate(() => {

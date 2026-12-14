@@ -1,12 +1,12 @@
 # Private screeners, audience analytics and Vimeo import
 
-**0.3.0** · New screenings with a personal invitation include [individual viewing progress](screening-link-analytics.md). Links without a guest list keep group reports only.
+**In [0.3.1](release-evidence/v0.3.1.md)** · New screenings with a personal invitation include [individual viewing progress](screening-link-analytics.md). Links without a guest list keep group reports only.
 
-## Implementation status for 0.3.0
+## What shipped in 0.3.0
 
-The release candidate implements screening links for films and saved program lineups, aggregate audience reports, program rankings and full-download counts, optional R2 reporting and a gated Vimeo importer. Import stays off by default pending partner approval and testing. Private playback is separate from paid rentals. Screenings count at admission and can resume in the same browser until the link expires. Open and password-only links show aggregate activity immediately. For email invitations, group reports require at least ten invited addresses per cut or title on a completed UTC day.
+Stream supports screening links for films and saved program lineups, aggregate audience reports, program rankings and full-download counts, optional R2 reporting and a gated Vimeo importer. Import stays off by default pending partner approval and testing. Private playback is separate from paid rentals. Screenings count at admission and can resume in the same browser until the link expires. Open and password-only links show aggregate activity immediately. For email invitations, group reports require at least ten invited addresses per cut or title on a completed UTC day.
 
-The sections below preserve the original research, estimates and alternatives. The current invitation report shows recent playback summaries. Location reports and Known account migration remain outside this release. See [current behavior](../README.md#guided-filmmaker-setup), [operator activation](origin-cloudflare.md#vimeo-import) and [release checks](release-evidence/v0.3.0.md).
+The proposal below describes the December 11 baseline. Its examples of email verification, link expiry and reporting are design options. Use the [screening guide](screening-link-analytics.md) for actual behavior. The current invitation report shows recent playback summaries. Location reports and Known account migration remain outside this release. See [current behavior](../README.md#guided-filmmaker-setup), [operator activation](origin-cloudflare.md#vimeo-import) and [release checks](release-evidence/v0.3.0.md).
 
 Product and implementation proposal · December 11, 2026 · Stream baseline `590cdbe`
 
@@ -14,7 +14,7 @@ Product and implementation proposal · December 11, 2026 · Stream baseline `590
 
 ## What Known offers and where Stream can build on it
 
-| Filmmaker need | Known’s published behavior | Stream today and proposed change |
+| Filmmaker need | Known’s published behavior | Stream on December 11 and proposed change |
 | --- | --- | --- |
 | Control who gets a film | The sender can invite by email or Known handle, add a password, set an expiry and a maximum number of link opens, and manage or pause links centrally. Download permission is a separate choice. [Known sharing demo](https://known.video/) · [Known terms](https://known.video/terms) | Stream has filmmaker-only previews, paid rentals with expiry, purchases with original downloads, and limited-use coupons. A 100% coupon still creates a rental or purchase. Add a revocable, playback-only screener for a saved private film. [Stream roadmap](../ROADMAP.md) · [Playback authority](../src/rental.js) |
 | Understand an audience | Known shows views, viewers, watch time, device and location, and a retention curve with a jump to the biggest drop. Its homepage illustrates named progress. Its privacy policy says owners see detailed behavior in aggregate and may receive named activity notifications only when a direct recipient agrees. Public links and embeds report anonymously. [Known analytics demo](https://known.video/#analytics) · [Known privacy policy, §§2–3](https://known.video/privacy) | Stream already counts preview starts and paid plays, measures elapsed viewing time, and reports orders and net revenue. Analytics shows group reports by cut, screening type and date. Screening Links shows progress for guests who use personal invitations. [Dashboard metrics](../src/setup-view.js) · [Player watch clock](../public/watch-time.js) · [Stream privacy policy](../src/privacy-policy.js) |
