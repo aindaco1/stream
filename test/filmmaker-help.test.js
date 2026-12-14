@@ -58,12 +58,24 @@ test('the public FAQ explains costs and how to sell films', () => {
     'embed code','record their screen','private access link','text subtitles','picture subtitles']) assert.ok(faq.includes(text),text);
 });
 
-test('site guidance separates tested embeds, private orders and public player links', () => {
+test('FAQ introduces Stream and distinguishes current storage from future options', () => {
+  const faq = renderFilmmakerFaq('live');
+  assert.match(faq, /href="#what-is-stream".*id="what-is-stream"><h2>What is Stream\?/s);
+  const intro = faq.match(/<section id="what-is-stream">(.*?)<\/section>/s)[1];
+  for (const text of ['independent filmmakers', 'Cloudflare R2', 'Stripe', 'platform fee', 'href="#tips"', 'href="#costs"']) {
+    assert.ok(intro.includes(text), text);
+  }
+  assert.match(faq, /id="storage".*only with Cloudflare R2.*plan to add other cloud storage providers.*storage you run yourself/s);
+});
+
+test('site guidance shows where to embed the public player and keeps orders private', () => {
   const faq = renderFilmmakerFaq('live', 'worldwide');
   const embed = faq.match(/<section id="embed">([\s\S]*?)<\/section>/)[1];
   assert.match(embed, /Copy embed code.*Copy player link/);
-  assert.match(embed, /WordPress.*Custom HTML.*Embed block.*blocked playback/);
-  assert.match(embed, /haven’t tested.*Wix.*Squarespace.*Webflow/s);
+  assert.match(embed, /WordPress.*Custom HTML/);
+  assert.doesNotMatch(embed, /WordPress test site|blocked playback|haven’t tested/);
+  assert.match(embed, /Here’s where to try it on four website builders:/);
+  assert.deepEqual([...embed.matchAll(/<li><strong>(\w+)<\/strong>/g)].map(match => match[1]), ['Wix', 'Squarespace', 'Webflow', 'Framer']);
   assert.match(embed, /Check payment.*Open checkout in a new tab.*same order.*original tab/);
   assert.match(embed, /purchase in a new tab.*private/);
   assert.doesNotMatch(filmmakerHome(), /pay and watch right there|per person/);
@@ -102,7 +114,10 @@ test('public feature links land on the corresponding FAQ sections and explain ac
   const home = filmmakerHome();
   assert.doesNotMatch(home, /Stripe|Cloudflare|market-street-still|allow="payment/i);
   const program = home.match(/<section class="home-program".*?<\/section>/s)[0];
-  assert.match(program, /class="program-bill".*href="\/program.svg#short-one".*href="\/program.svg#admission".*Three shorts. One ticket./s);
+  assert.match(program, /class="program-bill".*href="\/program.svg#short-one".*href="\/program.svg#admission"/s);
+  assert.ok(program.includes('<a href="/faq#programs">Three films. One ticket.</a>'));
+  assert.ok(program.includes('Build a program of films to sell or rent together.'));
+  assert.ok(home.includes('See where people stop watching, what sells and which films they download from a program.'));
   assert.doesNotMatch(program, /Blue Hour|Undertow|Market/i);
   assert.match(home, /you control your files/i);
   const faq = renderFilmmakerFaq('live');

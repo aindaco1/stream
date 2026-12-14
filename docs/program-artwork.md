@@ -1,4 +1,4 @@
-# Three shorts. One ticket.
+# Three films. One ticket.
 
 The [editable SVG](../public/program.svg) keeps the fan of three posters from Stream’s original homepage. The pictures are original geometric designs. The ticket uses the play mark from [Stream’s favicon](../public/favicon.svg). There are no film stills, embedded bitmaps or font dependencies.
 

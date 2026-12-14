@@ -60,7 +60,7 @@ export function filmmakerHome(vimeoAvailable = false) {
           </div>
         </div>
         <h2><a href="/faq#dashboard-analytics">Audience analytics</a></h2>
-        <p>See where people stop watching, what sells and which shorts they download from a program.</p>
+        <p>See where people stop watching, what sells and which films they download from a program.</p>
       </article>
       <article>
         <div class="home-sample">
@@ -78,8 +78,8 @@ export function filmmakerHome(vimeoAvailable = false) {
         <use href="/program.svg#admission"/>
       </svg>
       <div>
-        <h2 id="program-heading"><a href="/faq#programs">Three shorts. One ticket.</a></h2>
-        <p>Build a program of shorts or pair one with your feature. You set the rental period.</p>
+        <h2 id="program-heading"><a href="/faq#programs">Three films. One ticket.</a></h2>
+        <p>Build a program of films to sell or rent together.</p>
         <dl class="program-prices" aria-label="Example program prices">
           <div><dt>48-hour rental</dt><dd>$5</dd></div>
           <div><dt>Download all three</dt><dd>$10</dd></div>

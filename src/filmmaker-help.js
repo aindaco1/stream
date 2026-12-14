@@ -38,11 +38,21 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
   return `<h1>FAQ</h1>
     <p class="faq-intro">Share a rough cut privately or sell your film on your own site. You keep the rights and set the price.</p>
     <nav id="topics" class="faq-index" aria-label="FAQ topics">
+      <a href="#what-is-stream">What is Stream?</a>
       <a href="#storage">Storage</a><a href="#payments">Payments</a><a href="#embed">Embedding</a>
       <a href="#costs">Costs</a><a href="#upload">Uploads</a><a href="#screening-links">Screening links</a>
       <a href="#watermark">Watermarks</a><a href="#coupons">Coupons</a><a href="#subtitles">Playback</a><a href="#programs">Programs</a>
       <a href="#dashboard-analytics">Analytics</a><a href="#support">Help</a>
     </nav>
+    <section id="what-is-stream"><h2>What is Stream?</h2><div class="faq-answer">
+      <p>Stream is a video player with a built-in checkout for independent filmmakers. We built it to keep costs low and give you control over your films, your data and your billing.</p>
+      ${facts('How Stream works with Cloudflare and Stripe', [
+        ['Stream', 'You decide who can watch and what to charge. Your dashboard shows how people watch your films and how much you’ve earned.'],
+        ['Cloudflare R2', 'R2 is Cloudflare’s storage service. Your films stay in a private space called a bucket. You manage the account and pay Cloudflare directly.'],
+        ['Stripe', 'Stripe processes payments and sends your earnings to your bank. You only need it if you want to rent or sell your films.']
+      ])}
+      <p>We don’t charge a platform fee or take a cut of your sales. Viewers can leave an <a href="#tips">optional platform tip</a> to support Stream. <a href="#costs">See what storage and payment processing cost.</a></p>
+    </div></section>
     <section id="getting-started"><h2>How do I get started?</h2><div class="faq-answer">
       <ol class="faq-steps">
         <li><strong><a href="/admin/sign-up">Sign up for free</a>.</strong> Enter your email, accept the <a href="${agreementPath}">filmmaker agreement</a> and complete the security check. Open the link we email you.</li>
@@ -59,6 +69,7 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       </div>
     </div></section>
     <section id="storage"><h2>How do I connect my storage?</h2><div class="faq-answer">
+      <p>For now, Stream works only with Cloudflare R2. We plan to add other cloud storage providers and ways to use storage you run yourself.</p>
       <ol class="faq-steps">
         <li><strong>Settings → Storage.</strong> Sign in to Cloudflare or create an account and activate R2.</li>
         <li><strong>Choose a private bucket.</strong> That’s where your films live. You can create one with Standard storage. Leave the public development URL off and custom domains disconnected.</li>
@@ -108,12 +119,13 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
         <li><strong>Choose what to show.</strong> Under <strong>Include in this embed</strong>, pick the details you want on this site. Choose <strong>Copy embed code</strong> for HTML or <strong>Copy player link</strong> if your editor asks for a URL. Only share the public player on your site.</li>
         <li><strong>Check the published page.</strong> Paste the code or link into your site, then publish your page. Try the preview and offers on your phone while signed out.</li>
       </ol>
-      <p><strong>On WordPress?</strong> Paste the code into a <strong>Custom HTML</strong> block. That worked on our WordPress test site. The regular Embed block recognized the link but blocked playback.</p>
-      <p>Some editors turn a player link into an embed automatically. Here’s where to try it on three builders we haven’t tested yet.</p>
+      <p><strong>On WordPress?</strong> Paste the code into a <strong>Custom HTML</strong> block.</p>
+      <p>Some editors turn a player link into an embed automatically. Here’s where to try it on four website builders:</p>
       <ul class="faq-flow" role="list" aria-label="Where to try your player">
         <li><strong>Wix</strong>Player link in Embed a Site</li>
         <li><strong>Squarespace</strong>Embed code in a Code block set to HTML</li>
         <li><strong>Webflow</strong>Embed code in Code Embed</li>
+        <li><strong>Framer</strong>Player link in the Embed component</li>
       </ul>
       <p><strong>Blank or cut off?</strong> Try a fresh copy of the embed code and check the block height on mobile. If your site won’t run the player, link your poster to the public player instead. Add the title and a short synopsis so people can find it.</p>
       <p><strong>Checkout stuck?</strong> If someone’s already tried to pay, have them choose <strong>Check payment</strong> first. Otherwise, <strong>Open checkout in a new tab</strong> lets them finish the same order. Ask them to keep the original tab open so they can return to the film.</p>
