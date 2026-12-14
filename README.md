@@ -324,6 +324,8 @@ STREAM_RECEIPT_FILE="/path/to/operator/receipt.txt" npm run check:browser
 
 The full check uses the ordinary extension popup on the player and on a separate embedding origin. It measures saved media with FFprobe, decodes it with FFmpeg, and checks the paid stream at two minutes. The combined page has two copies of the first player and a second film ID. Both IDs deliberately share the single synthetic source in this test. To scan browser-visible responses for your actual storage identifiers, run the check with the nonsecret source settings loaded, for example with `node --env-file="/path/to/operator/source.env" scripts/check-browser.js`.
 
+An extension may still list a public preview after a rental starts. The check accepts a saved file during rental only if it decodes and matches the SHA-256 digest of both validated public preview downloads. Without a matching reference, any saved file fails the check. This covers the tested extension and fixture. Other tools may still save a viewing copy.
+
 ### Safari playback rehearsal
 
 The 90-minute fixture passed on macOS Safari 27.2, iPhone Simulator and a physical iPhone 16 Pro Max with iOS 27.2.1. Its clock matched the original after seeks to 45:00, 89:00 and back to 5:00. In both rental directions the neighboring film stopped at ten seconds while the rental kept playing.
