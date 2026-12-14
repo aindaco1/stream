@@ -6,7 +6,9 @@ A filmmaker should be able to put just the film on a portfolio page and a full p
 
 ## What the filmmaker would see
 
-In **Embed this film** and **Embed this program**, add one **Layout** choice. Keep the current poster templates inside **Full**. A filmmaker can switch back from **Mini** without losing their selections.
+In **Embed this film** and **Embed this program**, add one **Layout** choice. Keep the current templates and [proposed poster designs](poster-designs.md) inside **Full**. A filmmaker can switch back from **Mini** without losing their selections.
+
+For the new designs, the 27 × 40 proportions apply to the poster within **Full**. A height limit changes how much of the page is visible before scrolling. It leaves the poster shape and the video aspect ratio alone.
 
 | Layout | Options shown | What gets copied |
 | --- | --- | --- |
