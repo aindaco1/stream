@@ -2,11 +2,12 @@
 
 ## Up next for embeds and storage
 
-Today filmmakers can copy a responsive player or link to it. Stream sizes the frame from the details and lineup. R2 is the only connected storage provider. The height control, Mini and additional providers below are proposals. Use the [0.3.1 compatibility checks](docs/embed-compatibility.md) as the starting point.
+Today filmmakers can choose between two poster designs and copy a responsive player or link to it. Stream sizes the frame from the details and lineup. R2 is the only connected storage provider. The new poster designs, height control, Mini and additional providers below are proposals. Use the [0.3.1 compatibility checks](docs/embed-compatibility.md) as the starting point.
 
 | Feature | What filmmakers get | First milestone |
 | --- | --- | --- |
 | [Embed compatibility across websites](docs/embed-compatibility.md) | Custom HTML passed sandbox checkout for films and programs on published HTTPS WordPress pages. The regular Embed block showed a public address viewers could copy. | Next, check WordPress.com, other themes, restricted author roles and physical phones. Revisit Squarespace, Wix and Webflow when test sites are available. |
+| [Match the poster and player to your film](docs/poster-designs.md) | Five more designs for films and programs. Start with a black, white and gray 27 × 40 film poster. Use it as is or tweak the colors, title font and alignment. Save your look as the default for that title or use it on just one site. | Try Still Frame and Title Card on a film and a four-film program. Compare the original, customized and reset posters in the preview and pasted player on phones and desktops. |
 | [Choose how tall an embed can be](docs/embed-options.md#1-set-a-maximum-height) | Keep the full poster and credits, but decide where scrolling starts. Use a different height on each site. | Cap a long program at 480 px. Check the live preview against the pasted iframe and reach the last title, checkout and downloads. Existing embeds keep their sizing. |
 | [Mini player](docs/embed-options.md#2-build-mini) | A thumbnail, title and play button. After the preview, rent or buy and check out in the same video-sized space. Works for films and programs. | Run a rental and purchase at 640 × 360 and 320 × 180. Keep every field legible and offer a larger checkout when a bank or browser needs it. |
 | [Choose where films live](docs/storage-options.md) | Keep Cloudflare R2 or connect an existing private bucket. Start with Amazon S3, then test Backblaze B2 and DigitalOcean Spaces. | Play a film from S3 alongside an R2 film in one program. Prove that changing the default keeps earlier purchases and screening links working. |
