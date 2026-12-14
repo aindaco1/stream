@@ -1,0 +1,121 @@
+# Will Stream work on my site?
+
+[Roadmap](../ROADMAP.md) · [Full and Mini layouts](embed-options.md) · [Stream 0.3.1](release-evidence/v0.3.1.md) · December 13, 2026
+
+**Does your site ask for a URL or for HTML?** Open your published film or program, pick the poster and details, then choose **Copy player link** or **Copy embed code**. If your editor won’t accept either, link a still or the film title to the public player. That works even when the site blocks Stream from loading inside a page.
+
+## Paste a player link
+
+The [dashboard](../public/setup-dashboard.js) copies the public player URL with the selected details and poster. If browser clipboard access fails, the dashboard selects the text for you. Keep private screening invitations and purchase links out of public pages.
+
+Published players advertise [JSON oEmbed discovery](https://oembed.com/) in the page head. A compatible editor can request the [viewer endpoint](../src/oembed.js) with `GET /oembed?url=<encoded-player-url>&format=json`. Use the player’s own origin. The video response includes the title, dimensions and responsive iframe. Optional positive integer `maxwidth` and `maxheight` limit the size. The service only reads the public catalog and never fetches a submitted URL. After unpublishing, a fresh lookup returns 404. An editor might still have an older copy cached.
+
+Discovery doesn’t guarantee a working player. For example, [WordPress can sandbox an unfamiliar provider](https://developer.wordpress.org/reference/functions/wp_filter_oembed_result/). Check that a signed-out visitor can play a preview, see offers and finish checkout. Test the HTML block separately. Stream hasn’t been submitted to a provider directory.
+
+## Why the bank step matters
+
+An iframe is a window into another page. Depending on the site, a viewer might be looking through several of them.
+
+```text
+Filmmaker’s website
+└─ Website builder’s HTML block     Some builders add this frame
+   └─ Stream player                 Preview, offers and access
+      └─ Stripe’s secure fields     Contact, billing and card information
+```
+
+The current player already works this way. [Stripe hosts the fields](../public/payment.js) and Stream asks it to redirect only when required. [New paid orders](../src/setup-store-core.js) use card checkout. A 100% coupon uses a separate embedded checkout. The [homepage example](../public/play-excerpt.js) simulates the transaction and never calls Stripe.
+
+[Stripe’s warning](https://docs.stripe.com/payments/accept-a-payment?payment-ui=elements&api-integration=checkout) concerns payment methods that need to take someone to another page to finish. A routine card sale may stay entirely in the player. A bank can also ask a viewer to [verify the payment](https://docs.stripe.com/payments/3d-secure/authentication-flow) with a code or an app. Some challenges fit inside the page. Others need more room or a redirect. An outer frame can block navigation or leave the viewer in a different tab on return. A 320 × 180 Mini player gives the bank even less room.
+
+## Finish the same order
+
+**Open checkout in a new tab** is available before entering a card. Use it if the form doesn’t load, Pay doesn’t respond or the iframe is cramped. If payment might already be processing, use **Check payment** first.
+
+The [player](../public/checkout.js) opens the viewer on a click. The address has a temporary `#checkout` marker. The new tab detaches its opener and offers a private channel via [postMessage](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage). The original player checks the exact origin, new window, title ID and program revision. It passes the order attempt and offer choices once, closes the inline form and checks settlement. The channel times out after 15 seconds. Card details, addresses and Stripe secrets stay out of the handoff. The publisher gets no credential. If the viewer hasn’t chosen a location yet, the new tab asks for it before creating an order.
+
+The two tabs can use separate storage. [Server verification](../src/viewer-checkout.js) controls access. The original player checks automatically for a limited time, then viewers can use **Check payment**. Keep that tab open if storage is blocked. If the browser blocks [opening a tab](https://developer.mozilla.org/en-US/docs/Web/API/Window/open) or severs the connection, the original form stays available. A sandbox needs to permit pop-ups and let the new tab escape its restrictions for a normal top-level checkout. If the host forbids both forms and new tabs, use a public link outside the embed before starting checkout.
+
+After a purchase, a viewer can open the private order beside the download button. That link uses the existing private access fragment with no opener or referrer. If new tabs are blocked, copy the link under **Save purchase link**. The same flow covers the program ZIP and individual files.
+
+## WordPress and Stripe sandbox results
+
+On December 13, 2026 we saved a public film and a two-film program in Custom HTML blocks on a private [WordPress Playground](https://wordpress.github.io/wordpress-playground/developers/local-development/wp-playground-cli/) installation. We opened the rendered pages signed out. WordPress 7.2 used PHP 8.3 and its Ipsum theme. The site and player ran on separate local origins. We used test media and Stripe’s real [sandbox bank challenge](https://docs.stripe.com/testing#regulatory-cards).
+
+| What we tried | What happened |
+| --- | --- |
+| Custom HTML at 320, 390 and 1,280 px | The film and program fit in Chromium, Firefox and WebKit. The 390 px preview played through to the offers in all three engines. |
+| Film rental and program purchase, Chromium | Both passed bank verification inline and in a new tab. The original player unlocked, played the full video and kept access after reload. |
+| Firefox rental inline and WebKit program purchase in a new tab, 390 px | Both passed the bank challenge and restored playback. WebKit logged cross-origin warnings while loading the fields. We also reproduced those warnings with Stripe Elements alone. |
+| Program downloads | An individual film and both films in the ZIP matched the source bytes in Chromium and WebKit. Rentals offered no download. |
+| Failed challenge, retry, cancel and decline after successful authentication | Access stayed locked until payment succeeded. Retrying the failed challenge on the same order worked. Each of the nine paid test orders had one successful charge. We expired the unfinished sandbox sessions. |
+| Narrow film embed | At 320 px, the theme left a 272 px column. The bank form needed 429 px inside a 375 px window. The new 500 px minimum gave it 445 px. Both actions fit at 320 and 390 px. Explicit smaller oEmbed limits still win. |
+
+**Use Custom HTML on WordPress.** A URL in the ordinary Embed block stayed text in the local test. Localhost discovery doesn’t establish how a public HTTPS URL will behave. Separately, we passed Stream’s actual oEmbed response through [WordPress’s filter for unknown providers](https://developer.wordpress.org/reference/functions/wp_filter_oembed_result/). It added `sandbox="allow-scripts"`. The player lost its normal origin and couldn’t load its module. Neither title reached the offers in any of the three engines. Use Custom HTML or a direct link instead of relaxing site security.
+
+The WordPress test checked status through Stripe’s API. In a separate run, the Stripe CLI forwarded a signed sandbox event while browser polling was blocked. The webhook settled the rental. We simulated leaving the site and returning to the URL Stripe stored for the order, then verified playback. Production webhook delivery, a real banking app, wallets, physical phones and hosted builders still need separate checks. WebKit on a desktop doesn’t establish iPhone support.
+
+## Check a published page
+
+Use a dedicated HTTPS Stream sandbox with a test seller, a film and a program. Keep test keys, media and orders separate from live sales. Use the public player link from that sandbox. The homepage example only runs on Stream’s own site. Never paste a screening invitation, paid link or secret into a builder.
+
+1. Save the block, reopen the editor to check the saved markup, then open the published test page signed out. Use one copy of each title per test page.
+2. Run the [layout check](../scripts/check-published-embed.js) once per title. Replace the example addresses with the page URL and the exact link from **Copy player link**. The page must be reachable without a login. For protected staging pages, check manually after signing in.
+
+```sh
+npm run check:embed -- 'https://staging.example.org/film/' 'https://watch.example.org/embed/f-example?poster=broadside'
+```
+
+The check loads the page at 320, 390 and 1,280 px in Chromium, Firefox and WebKit. It checks for the first matching title, common sandbox restrictions in its parent frames, player startup and horizontal overflow. A nonzero exit means something needs review. It never starts playback, enters payment information or clicks Pay. The site may count page visits.
+
+**Then try checkout.** Confirm test mode before entering any [Stripe test card](https://docs.stripe.com/testing). Try a rental inline and a purchase through **Open checkout in a new tab**. Fail the challenge once, retry, then approve it. Cancel another challenge and test a decline after verification. Check access in both tabs, reload the site, compare the downloads and verify charge counts in the sandbox. Repeat on an iPhone and an Android phone.
+
+## What we reproduced locally
+
+These were synthetic publisher pages with Stream’s real [iframe generator](../src/film-embed.js), player and test media. The checkout used [simulated Stripe fields](../scripts/check-viewer-checkout.js). No live charges or named website-builder accounts were involved.
+
+| Test | Observed result | What to do |
+| --- | --- | --- |
+| 320 px column, film and four-title program, Chromium, Firefox and WebKit | The 0.3.0 snippet took 644 px when stripped. The new snippet fit at 320 px with and without its inline style. | Repaste the code for the new width and border attributes. |
+| Same column, host CSS applied | Both fit at 320 px in all three engines. The host rule below fixed width. It leaves the original height attribute in place. | Set height separately. A small outer block can still add a second scrollbar. |
+| Chromium, plain HTML, a URL in a site frame, and one extra frame permitting scripts, same-origin access, forms and downloads | Preview, simulated film purchase, paid playback and a byte-for-byte download passed in each case. | Prefer the simplest supported block. The extra frame alone didn’t break this flow. |
+| Outer frame blocks forms | The preview and card fields appeared. Clicking **Pay** produced zero payment attempts. Stream now explains the block and focuses the new-tab option. | New-tab checkout passed for a film and program in Chromium, including a move before selecting a location. |
+| Outer frame allows forms but blocks downloads | The browser blocked the file. Stream now says “Download requested.” Opening the purchase separately delivered the original without a second order. | Choose **Open your purchase in a new tab**. |
+| Chromium, WebKit and Firefox with storage disabled and a nested sandbox blocking forms | Moved a film purchase to a new tab, preserved a 15% tip, unlocked the original player and verified the downloaded bytes. | Keep the original player open until it confirms payment. |
+| Chromium, blocked pop-ups or payment script | Denied pop-ups left inline checkout available. With the script blocked inside the embed, the new tab completed the same zero-total rental. | Check host restrictions and offer a public link. |
+| Publisher allows only its own frames, or an intermediate frame has an opaque origin | Chromium blocked the player before its code ran. | Put a public link outside the frame. The player can’t display its own rescue button if it never loads. |
+
+If a site strips inline styles but permits theme CSS, give the block a class such as `stream-player` and apply this rule only to its iframe. The local test used these declarations on a single-player page.
+
+```css
+.stream-player iframe {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  border: 0;
+}
+```
+
+## Website builders to check
+
+The local WordPress test covers one theme. All hosted checks below are still open. Record the editor, plan, theme and date. A private editor preview can behave differently from the signed-out page.
+
+| Platform | First route to try | What could get in the way |
+| --- | --- | --- |
+| [WordPress.com](https://wordpress.com/support/wordpress-editor/blocks/custom-html-block/) | Custom HTML block on a [staging site](https://wordpress.com/support/how-to-create-a-staging-site/) | Iframes require a paid plan with hosting features activated. Check the saved page. The ordinary [Embed block](https://wordpress.com/support/wordpress-editor/blocks/embed-block/) recognizes supported services. |
+| [Self-hosted WordPress](https://wordpress.org/documentation/article/custom-html/) | Custom HTML block | A role without permission to save unfiltered HTML can lose the iframe. Test the role the filmmaker actually uses and reopen the post after saving. |
+| [Squarespace](https://support.squarespace.com/hc/en-us/articles/206543167-Add-custom-code-to-a-page-with-code-blocks) | Code block in HTML mode on a separate test page. Also try the URL in an Embed block. | Iframe code requires Core, Plus or Advanced on current plans. Check legacy plans separately. A URL in an [Embed block](https://support.squarespace.com/hc/en-us/articles/206543617-Embed-blocks) can require oEmbed support. |
+| [Wix Editor](https://support.wix.com/en/article/wix-editor-html-code-on-mobile) and [Wix Studio](https://support.wix.com/en/article/studio-editor-adding-an-html-iframe-element) | On a separate test site, compare **Embed a site** with the public URL and **Embed HTML** with the snippet | Check the outer box on desktop and mobile. Look for cropping, a second scrollbar, blocked Pay and blocked downloads. |
+| [Webflow](https://help.webflow.com/hc/en-us/articles/33961332238611-Custom-code-embed) | Code Embed element on the [Webflow staging subdomain](https://help.webflow.com/hc/en-us/articles/33961419650067-Webflow-staging-subdomain) | Publish only to the staging subdomain. Check plan access and theme sizing. |
+| [Framer](https://www.framer.com/help/articles/how-to-add-an-iframe-or-embed-script/) and [Google Sites](https://support.google.com/sites/answer/90569) | Compare a URL with custom embed code | Inspect the generated frames and permissions. A URL-only block controls its own height. |
+| [Adobe Portfolio](https://help.myportfolio.com/hc/en-us/articles/360036483773-Add-video-audio-and-embedded-content) | Embed module with the iframe code | Check whether it accepts Stream as a provider. If it rejects the code, link a still to the public player. |
+| [Carrd](https://carrd.com/docs/building/embedding-custom-code) | Embed element with inline code | Requires Pro Standard or higher. Test publishing, mobile width and keyboard navigation. |
+| [Shopify](https://www.shopify.com/legal/terms) | Hold paid integration for a separate review | Shopify’s terms require its checkout for sales associated with the online store. Confirm an approved approach before offering a sales integration or recommending an external checkout. |
+
+Start with hosted WordPress. Squarespace, Wix and Webflow are deferred. For custom festival sites, check whether the publisher’s [frame policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-src) permits `https://watch.streamyourfilm.com`. Inspect all [ancestor frames](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) and their [sandbox restrictions](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe). Keep protections on account and private pages intact.
+
+## Release checks
+
+- Run `npm run check:viewer-checkout` for [wrapper and payment regressions](../scripts/check-viewer-checkout.js), `npm run check:setup` for copy controls and `npm test` for discovery and access controls. Test two independent embeds, a film and a program, at 320, 390 and 640 px. Include keyboard-only operation, 200% text, captions, fullscreen, a blocked autoplay attempt, a long lineup and the on-screen keyboard.
+- Test published HTTPS pages with real [Stripe sandbox authentication](https://docs.stripe.com/testing) on desktop, iPhone Safari and Android Chrome. Check a normal sale, challenge, cancellation, lost return, declined card, zero-total coupon and retry. Require one intended order, at most one charge and successful access from the original player. Test wallets separately against [domain registration requirements](https://docs.stripe.com/payments/payment-methods/pmd-registration?dashboard-or-api=dashboard). The iframe’s payment permission alone doesn’t establish wallet support.
+- Block third-party storage and test [partitioned storage](https://developer.mozilla.org/en-US/docs/Web/Privacy/Guides/State_Partitioning). Confirm that a separate tab can finish the same order without assuming it shares browser state with the embed. Test **Check payment**, reload, private link and email recovery. Verify actual files after a purchase. A rental must never offer the original.
+- Publish results by workflow. Record preview, checkout, bank verification, playback, download and recovery separately as **passed**, **needs a workaround**, **blocked** or **untested**. Include the exact block, permissions, public test URL, plan, browser and date. Keep private links and payment details out of screenshots and logs.

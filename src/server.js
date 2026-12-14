@@ -20,6 +20,7 @@ import { agreementForPath } from './filmmaker-agreement.js';
 import { canImportVimeo, renderFilmmakerFaq } from './filmmaker-help.js';
 import { createSetup } from './setup.js';
 import { accessPath } from './workspace-access.js';
+import { discoveryLink, serveOEmbed } from './oembed.js';
 import { escapeHtml, posterChoice, selectedFields } from './film-embed.js';
 import { editorPosterFrame, editorPosterHeaders, exampleHeaders, examplePlayer, renderPlayer, stripePlayerHeaders } from './player-page.js';
 import { programPresentation, streamProgramArchive } from './program-delivery.js';
@@ -302,6 +303,10 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         const bytes = await catalog.poster(poster[1], {revision:poster[2], memberId:poster[3]});
         return bytes ? send(200, 'image/jpeg', bytes) : fail(404);
       }
+      if (path === '/oembed') {
+        if (!read) return fail(405);
+        return serveOEmbed(new URL(req.url, origin).searchParams, origin, catalog, send, fail);
+      }
       const embed = /^\/embed\/([a-z0-9-]+)$/.exec(path);
       if (read && (embed || path === '/')) {
         const id = embed?.[1] || 'clock';
@@ -309,11 +314,13 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         const spec = published || lookup(id, true);
         if (!spec) return fail(404);
         const payable = Boolean(checkout && spec.id);
-        const params = new URL(req.url, origin).searchParams;
+        const player = new URL(req.url, origin);
+        const params = player.searchParams;
         const show = params.get('show'), style = posterChoice(params.get('poster') ?? published?.posterTemplate ?? published?.info?.posterTemplate);
         const fields = selectedFields(show || '');
         const program = spec.type === 'program' && (published ? programPresentation(published, show === null ? undefined : fields) : { title: 'Private screening', lineup: [] });
         const html = renderPlayer(template, { published, style, fields, program, payable, checkout, recovery, mode,
+          discovery: embed && published?.id === id && catalog ? discoveryLink(player, origin) : '',
           posterUrl: published?.thumbnail ? '/film/' + id + '/thumbnail.jpg' : '', previewSeconds: spec.previewSeconds });
         return send(200, 'text/html; charset=utf-8', html, payable ? stripePlayerHeaders : {});
       }

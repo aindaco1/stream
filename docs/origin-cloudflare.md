@@ -1,6 +1,6 @@
 # Stream on Cloudflare
 
-Follow the [release and rollback checklist](release-evidence/v0.3.0.md) for the hosted service. The signup-only configuration is for initial provisioning. Deploying it over the full service would remove media routes. Keep the original namespace, vault and payment mode throughout the upgrade.
+Follow the [release and rollback checklist](release-evidence/v0.3.1.md) for the hosted service. The signup-only configuration is for initial provisioning. Deploying it over the full service would remove media routes. Keep the original namespace, vault and payment mode throughout the upgrade.
 
 Both deployment configurations use the same Worker, public hostnames and SQLite-backed Durable Object. The object named `pilot-live` owns signups, sessions, encrypted R2 credentials, publications and payments. Its vault key is a stable Worker secret. Filmmakers keep their films in their own R2 buckets.
 

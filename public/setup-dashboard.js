@@ -22,6 +22,8 @@ for (const builder of document.querySelectorAll('.film-sharing')) {
   const frame = builder.querySelector('iframe');
   const code = builder.querySelector('.embed-code');
   const status = builder.querySelector('.copy-status');
+  const link = builder.querySelector('.player-link');
+  const manual = builder.querySelector('.manual-copy');
   const card = builder.closest('.dashboard-film');
   const program = builder.hasAttribute('data-program');
   const editor = card.querySelector('.film-info-editor');
@@ -37,7 +39,8 @@ for (const builder of document.querySelectorAll('.film-sharing')) {
     frame.height = layout.height;
     frame.style.cssText = posterFrameStyle(layout.height);
     code.value = iframeCode(layout, frame.title);
-    builder.querySelector('.public-player').href = layout.src;
+    builder.querySelector('.public-player').href = link.value = layout.src;
+    manual.hidden = true;
     if (editor) {
       editor.elements.show.value = selection;
       editor.elements.poster.value = style === editor.elements.posterTemplate.value ? '' : style;
@@ -52,16 +55,22 @@ for (const builder of document.querySelectorAll('.film-sharing')) {
     update();
   });
   form.addEventListener('submit', event => { event.preventDefault(); update(); });
-  builder.querySelector('.copy-embed').addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(code.value);
-      status.textContent = 'Embed code copied.';
-    } catch {
-      code.focus();
-      code.select();
-      status.textContent = 'Copy the selected embed code.';
-    }
-  });
+  function copyButton(selector, field, label) {
+    builder.querySelector(selector).addEventListener('click', async () => {
+      manual.hidden = true;
+      try {
+        await navigator.clipboard.writeText(field.value);
+        status.textContent = label + ' copied.';
+      } catch {
+        manual.hidden = field !== link;
+        field.focus();
+        field.select();
+        status.textContent = 'Copy the selected ' + label.toLowerCase() + '.';
+      }
+    });
+  }
+  copyButton('.copy-embed', code, 'Embed code');
+  copyButton('.copy-player', link, 'Player link');
 }
 
 function filmDetails(form) {

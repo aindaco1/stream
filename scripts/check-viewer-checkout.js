@@ -14,6 +14,7 @@ import sharp from 'sharp';
 import { readSrt } from '../src/film-subtitles.js';
 import { openFilm } from '../src/media.js';
 import { createRentalAuthority, rentalScope } from '../src/rental.js';
+import { embedLayout, escapeHtml, iframeCode } from '../src/film-embed.js';
 import { makeServer } from '../src/server.js';
 import { checkProgramLayout, checkProgramPlayer, programFixture } from './program-player-rehearsal.js';
 import { createFileSource } from '../src/source.js';
@@ -159,6 +160,18 @@ await new Promise(resolve => player.listen(0, '127.0.0.1', resolve));
 const app = 'http://127.0.0.1:' + player.address().port;
 const publisher = createServer((req, res) => {
   const embed = program.offer.id + '?show=synopsis';
+  if (req.url.startsWith('/builder/')) {
+    const mode = req.url.split('/').pop();
+    const offer = mode === 'program' ? program.offer : offers.get('second');
+    const layout = embedLayout(app + '/embed/' + offer.id, [], [], offer === program.offer, 'marquee', offer.lineup?.length);
+    const code = iframeCode(layout, offer.title);
+    const permissions = 'allow-scripts allow-same-origin ' + (mode === 'blocked' ? 'allow-forms' : 'allow-popups allow-popups-to-escape-sandbox');
+    const content = mode === 'stripped' ? code.replace(/ style="[^"]*"/, '') : mode === 'url' ?
+      `<iframe src="${escapeHtml(layout.src)}" width="100%" height="600" frameborder="0"></iframe>` :
+      `<iframe sandbox="${permissions}" srcdoc="${escapeHtml(code)}" style="width:100%;height:630px;border:0"></iframe>`;
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Builder</title>' + content);
+    return;
+  }
   const dimensions = req.url === '/program-layout' ? [[embed, 320, 640], [embed, 900, 640]] :
     [['first?poster=marquee', 320, 600], ['second?poster=broadside', 375, 680], ['first', 300, 150], ['legacy', 900, 660], [embed + '&poster=broadside', 480, 640]];
   const frames = dimensions.map(([id, width, height]) => `<iframe allow="autoplay; payment; picture-in-picture ${id === 'legacy' ? "'none'" : '*'}" width="${width}" height="${height}" src="${app}/embed/${id}"></iframe>`);
@@ -457,7 +470,7 @@ async function fillCard(frame) {
   return { email, number };
 }
 
-async function payByCard(frame, order, { retry = false, sizes = [] } = {}) {
+async function payByCard(frame, order, { retry = false, sizes = [], newTab = false } = {}) {
   const amount = cents => '$' + (cents / 100).toFixed(2);
   const submit = frame.locator('#confirm-payment');
   await submit.waitFor();
@@ -537,7 +550,8 @@ async function payByCard(frame, order, { retry = false, sizes = [] } = {}) {
   assert.equal(order.submissions, 1);
   assert.equal(order.charged, expectedCharge);
   assert.equal(await frame.locator('#ownership').isHidden(), true);
-  assert.ok(await frame.locator('video').evaluate(video => video.duration <= 10.1));
+  assert.ok(await frame.locator('video').evaluate((video, newTab) =>
+    video.duration <= 10.1 || (newTab && Number.isNaN(video.duration) && (!video.currentSrc || video.currentSrc.endsWith('/preview.mp4'))), newTab));
   await confirm(order.id);
   // Bank settlement happens independently after the merchant submits.
   if (await frame.getByRole('button', { name: 'Check payment' }).isVisible()) {
@@ -579,6 +593,152 @@ async function complete(frame, kind, { blockAutoplay = false, retry = false, siz
     const video = document.querySelector('video');
     return video.duration > 100 && video.currentTime > .25 && !video.paused;
   }, null, { polling: 100 });
+}
+
+async function checkBankReturn(context, storage) {
+  const count = orders.size;
+  const site = await context.newPage();
+  await site.goto(host + '/builder/url');
+  const player = site.frameLocator('iframe').first();
+  await player.locator('#rent').click();
+  await player.locator('#confirm-payment').waitFor();
+  const [tab] = await Promise.all([context.waitForEvent('page'), player.locator('#checkout-tab').click()]);
+  await tab.locator('#confirm-payment').waitFor();
+  const order = [...orders.values()].at(-1);
+  assert.equal(orders.size, count + 1);
+  // Exercise a full navigation away and back. A successful redirect alone
+  // cannot unlock playback, even when the tab remembers the order.
+  await tab.route('https://bank.example.test/**', route => route.fulfill({ body: 'Bank authentication' }));
+  await tab.goto('https://bank.example.test/confirm');
+  await tab.goto(app + '/embed/second?order=' + order.id +
+    '&redirect_status=succeeded&payment_intent=pi_fixture&payment_intent_client_secret=secret_fixture');
+  await tab.getByText(storage ? /Payment is pending/ : /go back to the original player/).waitFor();
+  assert.equal(tab.url(), app + '/embed/second');
+  assert.equal(await tab.locator('body').getAttribute('data-access'), null);
+  await confirm(order.id);
+  if (storage) await tab.locator('body[data-access="rent"]').waitFor();
+  else {
+    await tab.goto(app + '/embed/second?poster=marquee&payment_intent_client_secret=secret_fixture');
+    await tab.locator('#download[target]').waitFor({ state: 'attached' });
+    assert.equal(tab.url(), app + '/embed/second?poster=marquee');
+    assert.equal(await tab.locator('body').getAttribute('data-access'), null);
+  }
+  await tab.close();
+  await player.locator('body[data-access="rent"]').waitFor();
+  assert.equal(orders.size, count + 1);
+  await site.close();
+}
+
+async function checkBuilders(context) {
+  const page = await context.newPage();
+  const count = orders.size;
+  async function builder(mode, id = 'second') {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto(host + '/builder/' + mode);
+    const player = () => page.frame({url: url => url.pathname === '/embed/' + id});
+    await waitFor(player, 'The builder must load the player.');
+    const frame = player();
+    await frame.locator('#download[target]').waitFor({ state: 'attached' });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    return frame;
+  }
+  async function move(frame) {
+    const [tab] = await Promise.all([context.waitForEvent('page'), frame.locator('#checkout-tab').click()]);
+    await frame.locator('#check-payment').waitFor();
+    await tab.locator('#payment').waitFor();
+    assert.equal(await tab.evaluate(() => window.opener === null && !location.hash && !location.search), true);
+    assert.ok(await tab.locator('#checkout-tab').isHidden());
+    assert.ok(await frame.locator('#card-form').isHidden());
+    return tab;
+  }
+  await builder('url');
+  await builder('stripped');
+  const denied = await builder('blocked');
+  await denied.locator('#rent').click();
+  await denied.locator('#confirm-payment').waitFor();
+  await denied.locator('#checkout-tab').click();
+  await denied.getByText(/blocked the new tab/).waitFor();
+  assert.ok(await denied.locator('#card-form').isVisible());
+
+  const inside = await builder('nested');
+  // In a 320 px WordPress page the bank prompt needed more than 430 px.
+  assert.ok(await inside.evaluate(() => innerHeight >= 500));
+  await inside.getByRole('slider').fill('15');
+  await inside.locator('#buy').click();
+  await inside.locator('#confirm-payment').waitFor();
+  const order = [...orders.values()].at(-1);
+  assert.equal(order.tipPercent, 15);
+  await fillCard(inside);
+  const address = inside.frameLocator('iframe[title="Test billing details"]');
+  await address.getByLabel('Street address').fill('10 Mock Lane');
+  await address.getByLabel('ZIP code').fill('97201');
+  await inside.locator('#confirm-payment').click();
+  await inside.getByText(/This site blocked the form/).waitFor();
+  assert.equal(order.attempts, 0);
+  const tab = await move(inside);
+  assert.equal(await tab.frameLocator('iframe[title="Test payment details"]').getByLabel('Card number').inputValue(), '');
+  await tab.locator('#confirm-payment').waitFor();
+  for (const width of [320, 390, 900]) {
+    await tab.setViewportSize({width, height: 660});
+    assert.ok(await tab.evaluate(() => {
+      const pay = document.querySelector('#confirm-payment').getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth && pay.bottom <= innerHeight && pay.height >= 44;
+    }));
+  }
+  await payByCard(tab.mainFrame(), order, { newTab: true });
+  await inside.locator('#download button').waitFor();
+  await tab.close();
+  await inside.locator('#download button').click();
+  await inside.getByText('Download requested.').waitFor();
+  const [purchase] = await Promise.all([context.waitForEvent('page'), inside.getByRole('link', {name:'Open your purchase in a new tab'}).click()]);
+  const [download] = await Promise.all([purchase.waitForEvent('download'), purchase.locator('#download button').click()]);
+  assert.equal(hash(await readFile(await download.path())), expectedHash);
+  assert.equal(orders.size, count + 2);
+  await purchase.close();
+
+  // A provider script blocked only inside the publisher must leave the same
+  // order available, including a reserved single-use coupon.
+  await page.route(library, route => route.abort('blockedbyclient'));
+  const limited = await builder('nested');
+  await limited.getByText('Have a coupon?', { exact: true }).click();
+  await limited.getByLabel('Coupon code').fill('screening');
+  await limited.locator('#rent').click();
+  await limited.getByText(/The payment form didn’t load/).waitFor();
+  const free = await move(limited);
+  await free.getByText('Coupon SCREENING · $0.99 off').waitFor();
+  await free.frameLocator('#stripe-checkout iframe').getByRole('button').click();
+  await limited.getByRole('button', {name:'Play rental'}).waitFor();
+  assert.ok(await limited.locator('#download-help').isHidden());
+  assert.equal(orders.size, count + 3);
+  await free.close();
+  await page.unroute(library);
+
+  // A sandbox can stop the location form before a payment session even exists.
+  checkout.manualNmEnabled = true;
+  const lineup = await builder('program', program.offer.id);
+  await preview(lineup);
+  await lineup.locator('#buy').click();
+  await lineup.locator('#viewing-location').waitFor();
+  await lineup.locator('#close-checkout').click();
+  assert.ok(await lineup.locator('#check-payment').isHidden(), 'Cancelling before a location choice must not create a pending order.');
+  await lineup.locator('#buy').click();
+  await lineup.locator('#viewing-location').waitFor();
+  const programTab = await move(lineup);
+  await programTab.locator('#view-elsewhere').click();
+  await programTab.locator('#confirm-payment').waitFor();
+  const programOrder = [...orders.values()].at(-1);
+  assert.equal(programOrder.offer.id, program.offer.id);
+  await payByCard(programTab.mainFrame(), programOrder, { newTab: true });
+  await lineup.locator('#download button').waitFor();
+  const member = lineup.locator('.program-list li').last();
+  await member.locator('.program-file').click();
+  await member.getByRole('link', {name:'Open your purchase in a new tab'}).waitFor();
+  assert.equal(orders.size, count + 4);
+  await programTab.close();
+  await page.close();
+  checkout.manualNmEnabled = false;
+  console.log('Builder frames passed with styles stripped, URL only, blocked pop-ups, blocked forms and storage, new-tab film and program payments, and download recovery.');
 }
 
 const browser = await chromium.launch({ channel: process.env.STREAM_BROWSER_CHANNEL || 'chromium',
@@ -875,6 +1035,12 @@ try {
     assert.ok(captions.y + captions.height <= video.y + video.height);
   }
   await safari.close();
+  await checkBuilders(isolated);
+  await checkBankReturn(isolated, false);
+  const returning = await browser.newContext({ serviceWorkers: 'block' });
+  await install(returning);
+  await checkBankReturn(returning, true);
+  await returning.close();
   const programPage = await context.newPage();
   await programPage.goto(host);
   const programFrame = programPage.frame({url:url=>url.pathname === '/embed/' + program.offer.id});

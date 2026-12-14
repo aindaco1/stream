@@ -61,7 +61,16 @@ function prepareStart(attachPreview = true) {
 if (receipt) play.textContent = 'Play rental';
 prepareStart();
 if (!receipt && document.body.dataset.checkout === 'true') {
-  import('/checkout.js').then(async ({ attachViewerCheckout }) => {
+  import('/checkout.js').then(async ({ attachViewerCheckout, receiveCheckout }) => {
+    let transfer;
+    if (fragment.has('checkout') && window === window.top) {
+      status.textContent = 'Opening checkout…';
+      transfer = await receiveCheckout(filmId, program?.revision);
+      if (!transfer) {
+        status.textContent = 'We couldn’t open this checkout. Go back to the original player to continue.';
+        return;
+      }
+    }
     const restoreCode = fragment.get('restore');
     if (restoreCode) {
       const box = document.querySelector('#email-return');
@@ -96,6 +105,11 @@ if (!receipt && document.body.dataset.checkout === 'true') {
       video.classList.remove('preview-ended');
       play.textContent = program && resumePosition > 0 ? 'Continue watching' : (purchase ? (program ? 'Play program' : 'Play film') : 'Play rental');
       status.textContent = purchase ? 'Your purchase is ready.' : 'Your rental is ready.';
+      if (transfer) {
+        status.textContent += ' You can watch here or go back to the original player.';
+        watchNow = false;
+        transfer = undefined;
+      }
       if (continuing) {
         if (watchNow && video.paused) startVideo();
         return;
@@ -104,7 +118,7 @@ if (!receipt && document.body.dataset.checkout === 'true') {
       stopPlayback();
       prepareStart();
       if (watchNow || playingPreview) { window.scrollTo(0, 0); requestPlayback(); }
-    }, () => program?.revision);
+    }, () => program?.revision, transfer);
     if (video.ended || !previewSeconds) checkout.showOffer();
   }).catch(() => {
     status.textContent = 'Checkout didn\'t load. Refresh the page to try again.';

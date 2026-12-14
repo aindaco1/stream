@@ -23,6 +23,7 @@ function appearance(container) {
 export function createCardForm(stripe, order, onSubmit, complete, viewingAddress, interrupted = complete) {
   const form = document.querySelector('#card-form');
   const button = document.querySelector('#confirm-payment');
+  const tab = document.querySelector('#checkout-tab');
   const errorBox = form.querySelector('#payment-error');
   const price = document.querySelector('#order-price');
   const tax = document.querySelector('#order-tax');
@@ -96,6 +97,7 @@ export function createCardForm(stripe, order, onSubmit, complete, viewingAddress
     display(session);
     if (!matches || !session.canConfirm || displayedAmount !== previousAmount) return;
     submitting = true;
+    tab.disabled = true;
     feedback('');
     display(session);
     onSubmit();
@@ -117,11 +119,15 @@ export function createCardForm(stripe, order, onSubmit, complete, viewingAddress
       }
     } finally {
       submitting = false;
-      if (!destroyed) display(actions.getSession());
+      if (!destroyed) {
+        tab.disabled = waiting;
+        display(actions.getSession());
+      }
     }
   }
 
   return {
+    get confirming() { return submitting || waiting; },
     async mount() {
       const loaded = await checkout.loadActions();
       if (destroyed) return;

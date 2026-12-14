@@ -1758,8 +1758,17 @@ try {
         assert.equal(await sharing.locator('.public-player').getAttribute('href'), embedUrl);
         assert.ok(creditsCode.includes(embedUrl.replace('&', '&amp;')));
         assert.ok(!(await code.inputValue()).includes(savedKey));
+        await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }) && true);
+        await sharing.getByRole('button', { name: 'Copy player link' }).click();
+        await sharing.getByText('Copy the selected player link.').waitFor();
+        assert.ok(await sharing.locator('.player-link').evaluate(field =>
+          document.activeElement === field && field.selectionStart === 0 && field.selectionEnd === field.value.length));
+        await page.evaluate(() => delete navigator.clipboard);
+        assert.equal(await sharing.locator('.player-link').inputValue(), embedUrl);
+        assert.equal(await code.inputValue(), creditsCode);
         await page.getByRole('button', { name: 'Copy embed code' }).click();
-        await page.locator('.copy-status').filter({ hasText: /copied|selected/ }).waitFor();
+        await page.locator('.copy-status').filter({ hasText: /Embed code copied|selected embed code/ }).waitFor();
+        assert.ok(await sharing.locator('.player-link').isHidden());
         await page.getByRole('textbox', { name: 'A film by', exact: true }).fill('Ada & Jo');
         await credits.fill('Bea');
         await rows.first().getByLabel('Role').fill('Camera and sound by');

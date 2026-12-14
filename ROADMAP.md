@@ -1,20 +1,36 @@
 # Stream roadmap
 
-## Release candidate · 0.3.0
+## Up next for embeds and storage
+
+Use the [0.3.1 compatibility checks](docs/embed-compatibility.md) for the height control and Mini. Storage work can proceed independently.
+
+| Feature | What filmmakers get | First milestone |
+| --- | --- | --- |
+| [Embed compatibility across websites](docs/embed-compatibility.md) | Local WordPress Custom HTML passed Stripe sandbox verification for films and programs. WordPress’s default oEmbed filter blocked the player script. | Next, check hosted WordPress and physical phones. Revisit Squarespace, Wix and Webflow when test sites are available. |
+| [Choose how tall an embed can be](docs/embed-options.md#1-set-a-maximum-height) | Keep the full poster and credits, but decide where scrolling starts. Use a different height on each site. | Cap a long program at 480 px. Check the live preview against the pasted iframe and reach the last title, checkout and downloads. Existing embeds keep their sizing. |
+| [Mini player](docs/embed-options.md#2-build-mini) | A thumbnail, title and play button. After the preview, rent or buy and check out in the same video-sized space. Works for films and programs. | Run a rental and purchase at 640 × 360 and 320 × 180. Keep every field legible and offer a larger checkout when a bank or browser needs it. |
+| [Choose where films live](docs/storage-options.md) | Keep Cloudflare R2 or connect an existing private bucket. Start with Amazon S3, then test Backblaze B2 and DigitalOcean Spaces. | Play a film from S3 alongside an R2 film in one program. Prove that changing the default keeps earlier purchases and screening links working. |
+| [Use storage you own](docs/storage-options.md#storage-at-the-studio) | Copy a finished film from a Synology or TrueNAS system. Explore direct playback from a self-hosted server for studios that can keep it online. | Take the NAS offline after copying and finish a screening. Test direct playback separately with Garage and Ceph. |
+
+## Released · [0.3.1](https://github.com/aindaco1/stream/releases/tag/v0.3.1)
+
+Filmmakers can copy a player link or responsive HTML. Compatible editors can discover public players through oEmbed. Viewers can open checkout or a purchase in a new tab. See [what we verified](docs/release-evidence/v0.3.1.md).
+
+## Released · [0.3.0](https://github.com/aindaco1/stream/releases/tag/v0.3.0)
 
 This version adds personal invitations and group screening reports, browser-bound resume, screening watermarks and a clearer picture of who earns what. The homepage demo works without a card. The FAQ compares real examples of price, storage and viewing costs. [Changelog](CHANGELOG.md) · [Audit, approval and rollout](docs/release-evidence/v0.3.0.md)
 
-Merge the [shared browser checks](https://github.com/aindaco1/dust-wave-platform/pull/88) first, preserving the tested revision. Review the candidate and sales cutover before deploying. The checks below need a production account, an approved rollout or a physical device.
+[Platform #88](https://github.com/aindaco1/dust-wave-platform/pull/88) and [Stream #47](https://github.com/aindaco1/stream/pull/47) shipped on December 13, 2026. Hosted checks covered the five public pages, sharing image, demo rental and purchase, playback and download. These follow-ups need a real account, an external service or a physical device.
 
 | Next step | Acceptance |
 | --- | --- |
-| Public previews | Fetch the five public URLs and the 1200 × 630 sharing image from the hosted site. Check a public link on a phone. Keep invitations and sign-in links out of preview services. |
+| Public previews | Check a public link on a phone. Keep invitations and sign-in links out of preview services. |
 | Payments | Reconcile two otherwise identical new marketplace orders, one with a tip. Confirm the filmmaker’s net is the same and check payout, refund and platform income totals. Preserve earlier orders. |
 | Filmmaker signup | Verify the hosted signup links to version 3, lands in Settings and offers Cloudflare storage and both Stripe account options. Check the three legal links in the footer and confirm the old agreement URLs still work. |
-| Homepage demo | Verify the free rental, purchase and full film download on the hosted site after deployment. |
+| Homepage demo | Recheck the single WebKit resize warning on rental unlock on a physical iPhone. Automated checks found no clipping at 320, 390 or 768 px. |
 | Screening invitations | Verify delivery to separate inboxes, opening on a second device, password entry, limits and revocation on the hosted player. |
 | Private screening watermarks | Verify one marked invitation and one shared link on the hosted player. Confirm a program keeps the same code throughout and old links stay unmarked. |
-| [Progress by invitation](docs/screening-link-analytics.md) | Review disclosure requirements before deployment. Check the notice, reporting on Play, cross-device deletion and group-only reporting for links without a guest list on a hosted film and program. |
+| [Progress by invitation](docs/screening-link-analytics.md) | Review disclosure requirements. Check the notice, reporting on Play, cross-device deletion and group-only reporting for links without a guest list on a hosted film and program. |
 | Vimeo import | Get partner access for other members’ files and verify an owned original and a streaming-only copy before enabling import. |
 | Cloudflare reporting | The hosted OAuth client is public and verified. Test authorization, the first report, renewal, separate billing access and disconnect with a filmmaker account. |
 | Validate the audience reports | Compare a full program viewing and individual downloads with the edition and period selected. Test open and password-only links, ten-start retention, and the separate ten-recipient rule for invitations. Leave historical download counts unavailable. |
@@ -72,4 +88,3 @@ Run one marked two-film program on a Roku Ultra over AirPlay and on a Chromecast
 | --- | --- |
 | A faster first visit to Dashboard and Settings | Dashboard and Settings now run beside their SQLite data. In a signed-in Helium check with the media container idle, controls appeared in 1.24 seconds going to Settings and 1.28 seconds returning to Dashboard. Repeat from a fresh sign-in and record Worker and SQLite operations across several visits. [Dashboard release](https://github.com/aindaco1/stream/pull/39) |
 | Reliable playback on cellular and accessible checkout | Time first frame, seeking and program transitions on a physical phone with a feature-length film. Exercise the actual payment fields, error recovery and captions with VoiceOver and TalkBack. Fix the first reproducible point where a viewer gets stuck. [Web audit](docs/web-audit-2026-11-21.md#priorities-before-a-public-release) |
-| Private invitations for press and festival programmers | A one-use, 100% rental coupon already covers a complimentary screening. If filmmakers need to withdraw access after redemption, trial a revocable invitation for one title. Reuse playback authorization and the optional watermark. Keep complimentary access distinguishable from paid orders in support and sales reports. |

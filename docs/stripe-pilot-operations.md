@@ -1,6 +1,8 @@
 # Live viewer payments
 
-**0.3.0 release note.** A private screening consumes a screening allowance and creates no Stripe order, coupon use, payout or revenue. A fully discounted public checkout still creates a completed order. Program starts, member plays, file deliveries and ZIP deliveries are independent of the sales ledger. Use the operator reconciliation report for settlement and the [release checklist](release-evidence/v0.3.0.md) for cutover.
+**Checkout in 0.3.1.** The new tab resumes the same order. If a bank page closes before the viewer returns, use **Check payment** in the original player. See the [sandbox checks](embed-compatibility.md#wordpress-and-stripe-sandbox-results). The release keeps the current event destinations and payment rules.
+
+A private screening consumes a screening allowance and creates no Stripe order, coupon use, payout or revenue. A fully discounted public checkout still creates a completed order. Program starts, member plays, file deliveries and ZIP deliveries are independent of the sales ledger. Use the operator reconciliation report for settlement and the [release checklist](release-evidence/v0.3.0.md) for cutover.
 
 Use a separate live ledger, credential vault and playback signing secret. The application rejects a sandbox ledger in live mode and does not carry over sandbox sellers, orders or viewer access. Set the viewer origin to `https://watch.streamyourfilm.com`. The operator’s Stripe secret stays on the server.
 

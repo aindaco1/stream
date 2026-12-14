@@ -77,8 +77,9 @@
 .faq-receipt dl div:nth-child(n+3) { font-weight: 650; }
 .faq-flow, .faq-numbers { grid-auto-flow: column; grid-auto-columns: 1fr; list-style: none; }
 .faq-flow { gap: 2rem; }
+ul.faq-flow { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .faq-flow li { margin: 0; position: relative; }
-.faq-flow li + li::before {
+ol.faq-flow li + li::before {
   position: absolute; top: .45rem; left: -1.5rem; content: '';
   width: .45rem; height: .45rem; border-block-start: 2px solid #009bff; border-inline-end: 2px solid #009bff;
   transform: rotate(45deg);
@@ -88,7 +89,8 @@
 .faq-numbers dd { font-size: clamp(1.125rem, 3.6cqi, 1.625rem); font-weight: 700; }
 @container (width < 36rem) {
   .faq-flow { grid-auto-flow: row; gap: 1.625rem; }
-  .faq-flow li + li::before { top: -1.25rem; left: .25rem; transform: rotate(135deg); }
+  ul.faq-flow { grid-template-columns: 1fr; }
+  ol.faq-flow li + li::before { top: -1.25rem; left: .25rem; transform: rotate(135deg); }
   .faq-demo, .faq-watermark { grid-template-columns: 1fr; }
   .faq-demo img, .faq-watermark div { max-width: 19rem; }
   .faq-numbers { grid-auto-flow: row; gap: .375rem; }
