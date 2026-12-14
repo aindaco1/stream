@@ -1,5 +1,7 @@
 # Rental copy protection
 
+**What the [0.3.1 check](release-evidence/v0.3.1.md#evidence-and-limits) established.** The extension saved copies of the public preview during the latest local rental test. They matched the verified preview byte for byte. Earlier tests below saved a full viewing copy. Neither result predicts what another browser or extension can save. Stream doesn’t use DRM. Offer a watermark to help trace a copy and keep the original download restricted to buyers.
+
 **Private screenings in 0.3.0.** Turn on a screening watermark when you create a film or program link. Each invited email gets a different code. A link without a guest list has a single code, even with a password. Codes identify the invitation or link. An existing link keeps its original setting. Screenings grant streaming access to the saved cut and never create a paid order. Pause or revoke a link to stop further delivery. Already buffered media and recordings cannot be recalled. See [access and playback checks](release-evidence/v0.3.0.md).
 
 **Hosted release, November 26, 2026 (UTC).** Filmmakers can enable **Rental screener watermark** on a film or program. The player moves the code inside the picture, and a super-admin can look up the associated rental. This uses the existing media renderer with no recurring DRM fee. Download pacing remains an experiment because it delayed ordinary seeks. [Release and remaining checks](../ROADMAP.md#available-on-stream)

@@ -2,7 +2,7 @@
 
 ## Up next for embeds and storage
 
-Use the [0.3.1 compatibility checks](docs/embed-compatibility.md) for the height control and Mini. Storage work can proceed independently.
+Today filmmakers can copy a responsive player or link to it. Stream sizes the frame from the details and lineup. R2 is the only connected storage provider. The height control, Mini and additional providers below are proposals. Use the [0.3.1 compatibility checks](docs/embed-compatibility.md) as the starting point.
 
 | Feature | What filmmakers get | First milestone |
 | --- | --- | --- |
@@ -18,22 +18,26 @@ Filmmakers can copy a player link or responsive HTML. Compatible editors can dis
 
 ## Released · [0.3.0](https://github.com/aindaco1/stream/releases/tag/v0.3.0)
 
-This version adds personal invitations and group screening reports, browser-bound resume, screening watermarks and a clearer picture of who earns what. The homepage demo works without a card. The FAQ compares real examples of price, storage and viewing costs. [Changelog](CHANGELOG.md) · [Audit, approval and rollout](docs/release-evidence/v0.3.0.md)
+This version adds personal invitations and group screening reports, browser-bound resume, screening watermarks and a clearer picture of who earns what. The homepage demo works without a card. The FAQ shows estimated fees, storage and request costs. [Changelog](CHANGELOG.md) · [Audit, approval and rollout](docs/release-evidence/v0.3.0.md)
 
-[Platform #88](https://github.com/aindaco1/dust-wave-platform/pull/88) and [Stream #47](https://github.com/aindaco1/stream/pull/47) shipped on December 13, 2026. Hosted checks covered the five public pages, sharing image, demo rental and purchase, playback and download. These follow-ups need a real account, an external service or a physical device.
+[Platform #88](https://github.com/aindaco1/dust-wave-platform/pull/88) and [Stream #47](https://github.com/aindaco1/stream/pull/47) shipped on December 13, 2026. Hosted checks covered the five public pages, sharing image, demo rental and purchase, playback and download.
+
+## Remaining checks after 0.3.1
+
+These follow-ups need a real account, an external service or a physical device.
 
 | Next step | Acceptance |
 | --- | --- |
 | Public previews | Check a public link on a phone. Keep invitations and sign-in links out of preview services. |
 | Payments | Reconcile two otherwise identical new marketplace orders, one with a tip. Confirm the filmmaker’s net is the same and check payout, refund and platform income totals. Preserve earlier orders. |
-| Filmmaker signup | Verify the hosted signup links to version 3, lands in Settings and offers Cloudflare storage and both Stripe account options. Check the three legal links in the footer and confirm the old agreement URLs still work. |
-| Homepage demo | Recheck the single WebKit resize warning on rental unlock on a physical iPhone. Automated checks found no clipping at 320, 390 or 768 px. |
+| Filmmaker signup | Complete signup from a real inbox. Check the version 3 receipt, arrival in Settings, storage setup and both Stripe paths. The automated signup check uses local fixtures. |
+| Homepage demo | The resize fix passed repeated mobile WebKit checks. Repeat rental, purchase and download on a physical iPhone. |
 | Screening invitations | Verify delivery to separate inboxes, opening on a second device, password entry, limits and revocation on the hosted player. |
 | Private screening watermarks | Verify one marked invitation and one shared link on the hosted player. Confirm a program keeps the same code throughout and old links stay unmarked. |
 | [Progress by invitation](docs/screening-link-analytics.md) | Review disclosure requirements. Check the notice, reporting on Play, cross-device deletion and group-only reporting for links without a guest list on a hosted film and program. |
 | Vimeo import | Get partner access for other members’ files and verify an owned original and a streaming-only copy before enabling import. |
 | Cloudflare reporting | The hosted OAuth client is public and verified. Test authorization, the first report, renewal, separate billing access and disconnect with a filmmaker account. |
-| Validate the audience reports | Compare a full program viewing and individual downloads with the edition and period selected. Test open and password-only links, ten-start retention, and the separate ten-recipient rule for invitations. Leave historical download counts unavailable. |
+| Validate the audience reports | Compare a full program viewing and individual downloads with the edition and period selected. Test open and password-only links, ten-start retention and the separate daily rule for ten distinct invited addresses. Leave historical download counts unavailable. |
 | Verify real devices | Complete screen reader, mobile keyboard, touch, captions, long-film and TV handoff checks. Keep any hardware results separate from the automated checks. |
 
 ## Planned feature · Optional comments on screening links

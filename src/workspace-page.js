@@ -7,7 +7,7 @@ const publicDescriptions = new Map([
   ['Rent and sell independent films on your own site', 'Rent and sell your film on your own site. Stream takes 0% of your sales. We only get paid when a viewer leaves an optional platform tip.'],
   ['Sign up', 'Share a cut privately or rent and sell your film on your own site. You set the price and keep the rights.'],
   ['Sign in', 'Sign in to Stream with a private email link.'],
-  ['Screening room', 'Preview films and programs and rent or buy directly in the player.'],
+  ['Screening room', 'Find public films and programs on Stream. For a private screening, use the link the filmmaker sent you.'],
   ['FAQ', 'How do I put a film on my site? What does it cost? How do I get paid? Find answers about screenings, programs, storage and sales.'],
   ['Privacy policy', 'How Stream uses information when you watch, rent, buy or release a film, and how to reach us about your data.'],
   ['Filmmaker agreement', 'The terms for sharing and selling your films on Stream, including rights, storage, payments and viewer privacy.'],

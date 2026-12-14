@@ -4,7 +4,7 @@
 
 A filmmaker should be able to put just the film on a portfolio page and a full poster with credits on a festival page. Both embeds sell the same film or program. Choosing how one looks should never change the other.
 
-## What the filmmaker sees
+## What the filmmaker would see
 
 In **Embed this film** and **Embed this program**, add one **Layout** choice. Keep the current poster templates inside **Full**. A filmmaker can switch back from **Mini** without losing their selections.
 
@@ -18,7 +18,7 @@ Update the preview, **Copy player link**, **Copy embed code** and [oEmbed](embed
 
 ## 1. Set a maximum height
 
-Today [embedLayout](../src/film-embed.js) estimates 610 px, adds 48 px per populated detail and adds 60 px plus 96 px per program entry. A four-film program with two details gets a nominal height of **1,150 px**. A 480 px cap saves 670 px at full width. The viewer can still reach the entire lineup.
+Today [embedLayout](../src/film-embed.js) estimates 610 px, adds 48 px per populated detail and adds 60 px plus 96 px per program entry. A four-film program with two details gets a nominal height of **1,150 px**. A 480 px cap saves 670 px at full width. The proposed cap must still let viewers scroll through the entire lineup. The current snippet sets a minimum of 500 px or the estimated height minus 180 px, whichever is larger, up to the frame height. A smaller cap needs to override that minimum.
 
 Start with the [website compatibility checks](embed-compatibility.md). If the builder creates its own frame from a URL, the filmmaker sets the height in that editor. Stream’s maximum height only travels with the HTML snippet.
 
@@ -39,7 +39,7 @@ Start with the [website compatibility checks](embed-compatibility.md). If the bu
 | Preview | Fade the title out as playback starts. Bring it back on pause where it clears controls and captions. Keep the server-limited excerpt, subtitles, fullscreen and picture-in-picture. Respect reduced motion. |
 | Preview ends | Over the still, show only the available offers, such as **Rent $5 · 48 hours** and **Buy $12 · Download**, plus **Replay preview**. At zero preview seconds open offers straight away. With a failed preview, offer retry and the available prices. |
 | Choose an offer | Show the selected terms, any rental watermark notice, coupon and optional platform tip, including zero. Keep the choice local until **Continue**. Apply the coupon before the tip and reuse the existing order flow. |
-| Checkout | Replace the overlay contents with the payment form in the same space. Keep **Back**, the updated total, tax, errors and **Pay** reachable. A fully discounted order follows the existing free checkout. |
+| Checkout | Reuse the payment form and the [new-tab checkout](embed-compatibility.md#finish-the-same-order) that shipped in 0.3.1. Try the form in the overlay where it fits. Keep **Back**, the updated total, tax, errors and **Pay** reachable. A fully discounted order follows the existing free checkout. |
 | Access | Show **Watch** or **Resume** after server confirmation. Keep expiry, recovery, private access links and eligible downloads in an accessible options panel. Returning viewers with valid access skip the offer. |
 
 For programs, show the program title and its one selected preview. Put **In this program** on the offer so people can see what they’re buying. Show the current title and previous/next controls during playback. Keep the purchased edition, individual downloads and ZIP. Changing titles must never unlock more free previews.

@@ -1,4 +1,4 @@
-import { stripeScript } from './stripe-script.js';
+import { paymentLoadMessage, stripeScript } from './stripe-script.js';
 import { currency, displayOfferPrices, offerTerms, rentalLength } from './offer-display.js';
 
 const validToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -557,7 +557,7 @@ export function attachViewerCheckout(film, returnedToken, onPaid, currentRevisio
       if (!tab.hidden) {
         instance?.destroy();
         instance = undefined;
-        status.textContent = 'The payment form didn’t load. Open checkout in a new tab to try the same order.';
+        status.textContent = paymentLoadMessage(tab);
         tab.focus();
         return;
       }

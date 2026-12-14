@@ -29,7 +29,7 @@ The current player already works this way. [Stripe hosts the fields](../public/p
 
 ## Finish the same order
 
-**Open checkout in a new tab** is available before entering a card. Use it if the form doesn’t load, Pay doesn’t respond or the iframe is cramped. If payment might already be processing, use **Check payment** first.
+**Open checkout in a new tab** is available before entering a card. Use it if the form doesn’t load, a card field is missing or the iframe is cramped. A viewer who has already opened the standalone player can use **Back to film** and reopen checkout if the form fails there. If payment might already be processing, use **Check payment** first.
 
 The [player](../public/checkout.js) opens the viewer on a click. The address has a temporary `#checkout` marker. The new tab detaches its opener and offers a private channel via [postMessage](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage). The original player checks the exact origin, new window, title ID and program revision. It passes the order attempt and offer choices once, closes the inline form and checks settlement. The channel times out after 15 seconds. Card details, addresses and Stripe secrets stay out of the handoff. The publisher gets no credential. If the viewer hasn’t chosen a location yet, the new tab asks for it before creating an order.
 
@@ -110,7 +110,7 @@ If a site strips inline styles but permits theme CSS, give the block a class suc
 
 ## Website builders to check
 
-The published WordPress test covers one theme and an administrator account. WordPress.com plans and other hosted editors still need testing. Record the editor, plan, theme and date. A private editor preview can behave differently from the signed-out page.
+The [published WordPress test](#published-https-staging) covers one theme and an administrator account. WordPress.com plans and other hosted editors still need testing. Record the editor, plan, theme and date. A private editor preview can behave differently from the signed-out page.
 
 | Platform | First route to try | What could get in the way |
 | --- | --- | --- |

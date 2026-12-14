@@ -1,6 +1,6 @@
 # Screening link reports
 
-Pressing Play uses one screening for the entire film or program. Until the link expires, viewers can return in the same browser to the same film and position without using another screening. The link’s deadline applies to both the browser cookie and the saved position. Finishing the last film or deleting progress ends that screening. The filmmaker’s progress report still has its own 30-day limit.
+Opening an invitation doesn’t use a screening. When a guest presses Play and Stream grants access, that admission covers the whole film or program. While the link stays active, the guest can resume in the same browser with its saved site data without using another screening. The link’s deadline applies to both the browser cookie and the saved position. Finishing playback or deleting progress ends that screening. Starting over, clearing site data or using a different browser requires another available screening. The filmmaker’s progress report still has its own 30-day limit.
 
 Stream issues a fresh random cookie when the viewer unlocks a screening. The server checks its hash against the access record for that link. The server enforces the deadline, guest list and screening limit. Changing a saved playback position or a cookie’s expiration date can’t extend access. A copied cookie alone can’t resume playback. Keep invitations private. They can still grant access on a different device.
 
@@ -35,7 +35,7 @@ Per-link counts begin with 0.3.0, including for existing links. Earlier reports 
 
 In **Screening Links**, add up to 100 addresses under **Invited emails**. Type a comma, space or Enter after each address or paste a list. You can remove individual addresses before creating the link. Leave the list blank for group reporting only. A password or watermark doesn’t change reporting.
 
-Choose **Send invitations** to email each guest a separate link and the optional password. Guests can use it on any device until the screening expires (30 days by default). The link identifies the invitation. If someone forwards the email, the next person’s viewing counts toward the same limit and appears under the original address. Earlier links that asked guests to request a one-time email still work as before.
+Choose **Send invitations** to email each guest a separate link and the optional password. While the link is active, guests can use it on another device if they have screenings left. Links last 30 days by default, adjustable from 1 to 365 days. The link identifies the invitation. If someone forwards the email, the next person’s viewing counts toward the same limit and appears under the original address. Earlier links that asked guests to request a one-time email still work as before.
 
 The player explains what the filmmaker sees before the guest presses **Play film and share progress** or **Play program and share progress**. Reporting applies to every new screening by invitation, including new starts on existing links. An earlier session keeps its original setting until it ends. We don’t reconstruct past activity.
 

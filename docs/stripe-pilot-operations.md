@@ -1,18 +1,22 @@
 # Live viewer payments
 
-**Checkout in 0.3.1.** The new tab resumes the same order. If a bank page closes before the viewer returns, use **Check payment** in the original player. See the [sandbox checks](embed-compatibility.md#wordpress-and-stripe-sandbox-results). The release keeps the current event destinations and payment rules.
+**Hosted checkout in 0.3.1.** Live marketplace checkout is enabled. Viewer payments are in USD. The current `worldwide` setting applies to buyers. Filmmaker onboarding uses a separate [country list](../src/payout-countries.js) and requires Stripe approval. The [release checks](release-evidence/v0.3.1.md) included bank authentication in the Stripe sandbox. A live charge, signed event delivery, transfer and payout each need separate evidence.
 
-A private screening consumes a screening allowance and creates no Stripe order, coupon use, payout or revenue. A fully discounted public checkout still creates a completed order. Program starts, member plays, file deliveries and ZIP deliveries are independent of the sales ledger. Use the operator reconciliation report for settlement and the [release checklist](release-evidence/v0.3.0.md) for cutover.
+If a viewer asks whether they’ve paid, have them choose **Check payment** in the original player before trying again. For a cramped or blocked form, **Open checkout in a new tab** continues the same order. Keep the first tab open while the bank checks the card. See [how the two tabs work](embed-compatibility.md#finish-the-same-order).
+
+A private screening consumes a screening allowance and creates no Stripe order, coupon use, payout or revenue. A fully discounted public checkout still creates a completed order. Program starts, member plays, file deliveries and ZIP deliveries are independent of the sales ledger. Use the operator reconciliation report for settlement and the [release checklist](release-evidence/v0.3.1.md) for cutover.
 
 Use a separate live ledger, credential vault and playback signing secret. The application rejects a sandbox ledger in live mode and does not carry over sandbox sellers, orders or viewer access. Set the viewer origin to `https://watch.streamyourfilm.com`. The operator’s Stripe secret stays on the server.
 
 ## Open sales
 
+These are provisioning and recovery steps. The [full Worker](origin-cloudflare.md#enable-the-full-app) sets live mode and marketplace checkout in the container. Keep both event destinations and the existing ledger when updating the app.
+
 1. Connect the live platform and give Stream its matching live secret and publishable keys. Set `STRIPE_CONNECT_LIVE=1` and `STREAM_STRIPE_TAX_MODE=marketplace`. Filmmakers complete live Connect onboarding separately.
 2. Configure enabled, signed Stripe event destinations for both account scopes. Platform events go to `https://watch.streamyourfilm.com/checkout/platform-webhook`. Connected-account events go to `https://watch.streamyourfilm.com/checkout/webhook`. Supply the respective secrets as `STRIPE_PLATFORM_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET`. The supported event names are exported as `viewerWebhookEvents` in `src/viewer-checkout.js`. Use Stripe’s event delivery log to verify each destination.
 3. Confirm Stripe Tax is active and the operator’s live registrations are recorded. With the live service environment loaded, run `node scripts/check-live-stripe.js`. It reads the account, active registrations, webhook configuration and fee-report availability. The final signature check requires an actual signed event. The command only makes GET requests.
 4. Set `STREAM_SALES_TERRITORIES=worldwide` for worldwide sales once approved. Viewers can buy wherever Stripe accepts their payment. The viewing-location step checks New Mexico addresses for a local rate. Other orders use Stripe Tax on the address collected in Checkout. Unresolved New Mexico locations use Stripe’s viewing-address field. Confirm enabled live registrations cover the locations where the operator must collect. Stripe Tax Basic calculates collection. The operator remains responsible for registrations, filing and remittance.
-5. To pause new purchases or rentals, clear `STREAM_SALES_TERRITORIES` and restart the viewer service. Keep the keys, event destinations and ledger attached. Stream marks outstanding open sessions for expiration and reconciles payments already submitted. Confirm Stripe has expired the outstanding sessions. Existing purchases and unexpired rentals retain access.
+5. To pause new purchases or rentals, set `STREAM_SALES_TERRITORIES=closed` and verify the running [viewer configuration](origin-cloudflare.md#enable-the-full-app). Keep the keys, event destinations and ledger attached. Stream marks outstanding open sessions for expiration and reconciles payments already submitted. Confirm Stripe has expired the outstanding sessions. Existing purchases and unexpired rentals retain access.
 
 The same setting accepts a comma-separated list of approved countries. Stripe constrains its viewing-address form to those countries. `US-NM` restricts new purchases to a New Mexico address whose tax district Stream can verify before opening Checkout.
 
@@ -26,7 +30,7 @@ For new marketplace orders, compare fees on the whole payment with fees on the f
 
 When a confirmed fee differs from the standard calculation, Stripe gives us the combined fee. We allocate its variable portion by the tip’s share of the payment, rounding the tip’s cost up to the next cent. We assume the same 30¢ fixed card fee, capped at the confirmed fee. Tax calculation has no fixed component. This is an allocation when exact custom rates are unavailable.
 
-Keep the full provider fee for reconciliation. An inline Tax Basic fee comes out of the charge fee once, before allocating card fees. The dashboard and transfer both use the filmmaker’s portion. A null `tipCardFeeCents` preserves the earlier terms for orders already opened and for the direct-charge sandbox. Stop old checkout and transfer workers before switching versions. Before rolling back, stop new sales and settle or cancel open orders using the new rule.
+Keep the full provider fee for reconciliation. An inline Tax Basic fee comes out of the charge fee once, before allocating card fees. The dashboard and transfer both use the filmmaker’s portion. A null `tipCardFeeCents` preserves the earlier terms for orders already opened and for the direct-charge sandbox. When migrating from the old split, stop old checkout and transfer workers first. Before rolling back across that change, stop new sales and settle or cancel open orders using the new rule.
 
 ### Check the platform report
 

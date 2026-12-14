@@ -253,7 +253,7 @@ try {
   const newCookie = signupResult.headers.get('set-cookie').split(';')[0];
   const firstSettings = await (await get('/setup/settings', newCookie)).text();
   for (const text of ['new@example.test','Open Cloudflare R2','Create a Stripe account',
-      'Connect my Stripe account','Viewers can pay wherever Stripe can process their payment.']) {
+      'Connect my Stripe account','Viewers can pay in U.S. dollars wherever Stripe accepts their card.']) {
     assert.ok(firstSettings.includes(text), text);
   }
   assert.doesNotMatch(firstSettings, /\b(pilot|beta)\b|test payments|Only account access/i);

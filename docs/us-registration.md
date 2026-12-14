@@ -1,8 +1,10 @@
-# U.S. marketplace registration before live sales
+# U.S. marketplace registration checklist
 
 Reviewed November 20, 2026 for Stream’s U.S. film rentals and downloads. This guide assumes the platform operates in New Mexico, takes viewer payments and pays filmmakers. Use the operating legal entity’s actual sales history, business locations and existing permits when deciding where to register.
 
-## Before the first paid screening
+The hosted service accepts live checkout. This dated U.S. checklist records what to review. It doesn’t establish which registrations are in force or cover other countries. Check the operator’s actual records alongside the [live payment guide](stripe-pilot-operations.md).
+
+## Registration and collection checks
 
 1. **Check the operator’s New Mexico account.** In Taxpayer Access Point, confirm the operating entity’s New Mexico Business Tax Identification Number, active gross receipts tax account, marketplace-provider information, business location and filing schedule. If the entity already uses that account for Store or Pool, check whether the activity or location needs updating. Registration is free. Physical presence in New Mexico means the remote-seller threshold does not give an Albuquerque business a grace period. Keep the documentation a filmmaker needs for the marketplace deduction. [New Mexico registration](https://www.tax.newmexico.gov/businesses/who-must-register-a-business/) · [Marketplace sales guidance](https://realfile.tax.newmexico.gov/FYI-206.pdf)
 2. **Check the operating address.** A business inside Albuquerque city limits generally needs a current city business license, including a home-based business. Verify the license covers this location and activity. The city asks for the state registration certificate with the physical business address. Use the actual address to determine the licensing jurisdiction. [Albuquerque licensing FAQ and application](https://www.cabq.gov/planning/planning-faqs/business-registration-faqs)

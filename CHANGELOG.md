@@ -4,6 +4,14 @@
 
 [December 13, 2026](https://github.com/aindaco1/stream/releases/tag/v0.3.1) · [Verification and rollout](docs/release-evidence/v0.3.1.md)
 
+### Hosted update
+
+- Clarified site compatibility, checkout in a new tab, screening limits and cost estimates on the homepage and in the FAQ. The privacy policy explains what a website editor can keep and what passes between checkout tabs.
+- When a payment field fails to load, the player points viewers to the same checkout in a new tab if that option is available. The program offer explains individual and ZIP downloads. An empty screening room directs invited guests to their private link.
+- Updated filmmaker and operator guides to distinguish hosted features, sandbox results and work still on the roadmap. No change to payments, access rules or the filmmaker agreement.
+
+### Original release
+
 - For published films and programs, choose **Copy player link** for a website field that asks for a URL, or **Copy embed code** for HTML. Editors that support Stream’s [oEmbed discovery](docs/embed-compatibility.md#paste-a-player-link) can build the player from the link. New snippets fit narrow columns even if the editor removes inline styles.
 - Viewers can move checkout to a new tab and finish the same order. The original player checks payment before it unlocks. A buyer whose site blocks downloads can open the purchase in a new tab and try again.
 - New film embeds leave more room for bank verification on phones. Repaste the code to update an existing page. On WordPress, use Custom HTML. If the regular Embed block stops the player from loading, viewers can copy the public address into a new tab. The [published page check](docs/embed-compatibility.md#check-a-published-page) flags common layout and sandbox issues.

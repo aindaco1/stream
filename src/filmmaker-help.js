@@ -11,7 +11,7 @@ export function canImportVimeo(env) {
 
 export function checkoutAvailability(territory) {
   if (!territory || territory === 'closed') return 'Viewer payments are paused. You can still open a filmmaker account.';
-  if (territory === 'worldwide') return 'Viewers can pay wherever Stripe can process their payment.';
+  if (territory === 'worldwide') return 'Viewers can pay in U.S. dollars wherever Stripe accepts their card.';
   if (territory === 'US-NM') return 'You can sell to viewers watching in New Mexico.';
   const labels = new Intl.DisplayNames('en', {type:'region'});
   const countries = territory.split(',').filter(code => /^[A-Z]{2}$/.test(code)).map(code => labels.of(code));
@@ -46,7 +46,7 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
     <section id="getting-started"><h2>How do I get started?</h2><div class="faq-answer">
       <ol class="faq-steps">
         <li><strong><a href="/admin/sign-up">Sign up for free</a>.</strong> Enter your email, accept the <a href="${agreementPath}">filmmaker agreement</a> and complete the security check. Open the link we email you.</li>
-        <li><strong>Connect your storage.</strong> You’ll land in Settings. Connect a private Cloudflare bucket. Cloudflare bills you if you go over the <a href="#storage-pricing">free storage or request allowances</a>.</li>
+        <li><strong>Connect your storage.</strong> You’ll land in Settings. Choose a private Cloudflare R2 bucket. On Standard storage, Cloudflare bills you if you go over the <a href="#storage-pricing">free storage or request allowances</a>.</li>
         <li><strong>Add a film.</strong> Upload it from your Dashboard and watch a private preview. You can wait to connect Stripe until you’re ready to sell.</li>
       </ol>
       <p>Already have an account? <a href="/admin/sign-in">Sign in</a> with the same email. Both links work once and expire after 15 minutes. You can always request another.</p>
@@ -55,7 +55,7 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       <div class="faq-demo">
         <a href="${examplePath}"><img src="/faq-player.png" alt="Open the demo player for ${exampleTitle}" width="640" height="630"></a>
         <div><p><a href="${examplePath}">Try the player</a> with <em>${exampleTitle}</em>. Watch the ten-second preview or go straight to <strong>Try renting or buying</strong>.</p>
-          <p>Both options unlock the whole film. Choose <strong>Buy</strong> to try the download too. It’s free, and you won’t need a card.</p></div>
+          <p>It’s a demo, so both options unlock the whole film for free. Choose <strong>Buy</strong> to try the download too. You won’t need a card.</p></div>
       </div>
     </div></section>
     <section id="storage"><h2>How do I connect my storage?</h2><div class="faq-answer">
@@ -71,10 +71,10 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       ])}
       <p>Paste the token value into Stream or use an existing access key pair. Stream tests the key. Confirm the scope in Cloudflare. <a href="https://developers.cloudflare.com/r2/api/tokens/">R2 token guide</a></p>
       <h3>How do I keep track of what I owe?</h3>
-      <p>Under <strong>Automatic reporting</strong>, choose what you want to see. You can <strong>Skip for now</strong> at either step. Stream checks every six hours.</p>
+      <p>Your upload key lets Stream read and write films. To see costs, set up <strong>Automatic reporting</strong> separately. Once connected, Stream checks every six hours. Choose <strong>Skip for now</strong> if you’d rather check Cloudflare yourself.</p>
       ${facts('Automatic reporting options', [
-        ['Usage and estimates', 'If you see <strong>Connect with Cloudflare</strong>, approve read-only access to the account that owns your bucket.'],
-        ['Payment status, allowances and charges', 'Open the reporting token link, check the listed read permissions and create the token. Paste it into Stream once and choose <strong>Verify and connect</strong>. Ask your account administrator if you need help.'],
+        ['Usage and estimates', 'If you see <strong>Connect with Cloudflare</strong>, approve read-only access to the account that owns your bucket. Otherwise, follow the token guide below.'],
+        ['Billing and payment status', 'Open the reporting token link, check the listed read permissions and create the token. Paste it into Stream once and choose <strong>Verify and connect</strong>. Ask your account administrator if you need help.'],
         ['Disconnect reporting', 'Stops checks and removes reporting credentials. Your bucket and upload key stay connected.']
       ])}
       <h3>Why do I see a projected charge if I’m under 10 GB?</h3>
@@ -97,26 +97,27 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       <p><a href="#stripe-fees">Fees</a> · <a href="#payouts">Payouts</a> · <a href="#countries">Countries</a> · <a href="https://docs.stripe.com/connect/hosted-onboarding">Stripe’s onboarding guide</a></p>
     </div></section>
     <section id="countries"><h2>Can I get paid in my country?</h2><div class="faq-answer">
-      <p>We support payouts in the countries below. In <strong>Settings → Payments</strong>, choose where your business is registered or, for individuals, where you do business. Stripe uses this to verify your identity and bank details.</p>
-      <ul class="payout-countries" role="list" aria-label="Countries where you can receive payouts">${countries}</ul>
+      <p>You can apply to receive payouts in the countries below. In <strong>Settings → Payments</strong>, choose where your business is registered or, if you work on your own, where you do business. Stripe verifies your identity and bank details before approving payouts.</p>
+      <ul class="payout-countries" role="list" aria-label="Countries available for Stripe setup">${countries}</ul>
       <p><a href="https://docs.stripe.com/connect/connect-cross-border-payouts">Stripe’s supported regions</a></p>
     </div></section>
     <section id="embed"><h2>How do I put a film on my site?</h2><div class="faq-answer">
       <ol class="faq-steps">
         <li><strong>Choose a title.</strong> On your Dashboard, open a film under <strong>Films</strong> or a lineup under <strong>Programs</strong>. Set your offer under <strong>Price</strong>.</li>
-        <li><strong>Design the poster.</strong> In <strong>Details</strong>, pick Festival Broadside or Midnight Marquee. Add the director under <strong>A film by</strong> and list credits in billing order. Programs also have <strong>Curated by</strong>. Check the preview and publish.</li>
-        <li><strong>Choose what to show.</strong> Under <strong>Embed code</strong>, preview the details you want on this site. Use <strong>Copy player link</strong> if your site asks for a URL, or <strong>Copy embed code</strong> for HTML.</li>
-        <li><strong>Try it on your phone.</strong> Paste the link or code into your site, then publish your page. Open it in a private window to check the preview and offers.</li>
+        <li><strong>Design the poster.</strong> In <strong>Details</strong>, pick Festival Broadside or Midnight Marquee. For a film, add the director under <strong>A film by</strong> and list credits in billing order. For a program, use <strong>Curated by</strong>. Check the preview and publish.</li>
+        <li><strong>Choose what to show.</strong> Under <strong>Include in this embed</strong>, pick the details you want on this site. Choose <strong>Copy embed code</strong> for HTML or <strong>Copy player link</strong> if your editor asks for a URL. Only share the public player on your site.</li>
+        <li><strong>Check the published page.</strong> Paste the code or link into your site, then publish your page. Try the preview and offers on your phone while signed out.</li>
       </ol>
-      <ul class="faq-flow" role="list" aria-label="Where to paste your player">
-        <li><strong>Wix</strong>Paste the link into Embed a site.</li>
-        <li><strong>WordPress</strong>Paste the code into Custom HTML. The regular Embed block can keep the player from loading. If you can’t use HTML, link your poster to the player.</li>
-        <li><strong>Squarespace</strong>Use a Code block in HTML mode.</li>
-        <li><strong>Webflow</strong>Paste the code into Code Embed.</li>
+      <p><strong>On WordPress?</strong> Paste the code into a <strong>Custom HTML</strong> block. That worked on our WordPress test site. The regular Embed block recognized the link but blocked playback.</p>
+      <p>Some editors turn a player link into an embed automatically. Here’s where to try it on three builders we haven’t tested yet.</p>
+      <ul class="faq-flow" role="list" aria-label="Where to try your player">
+        <li><strong>Wix</strong>Player link in Embed a Site</li>
+        <li><strong>Squarespace</strong>Embed code in a Code block set to HTML</li>
+        <li><strong>Webflow</strong>Embed code in Code Embed</li>
       </ul>
-      <p><strong>Seeing code or a blank space?</strong> Switch the block to HTML. Some plans limit embeds. If a link doesn’t turn into a player, try the code or link a still to the public player. If the bottom gets cut off, make the block taller in the mobile editor.</p>
-      <p><strong>Checkout getting stuck?</strong> Viewers can choose <strong>Open checkout in a new tab</strong>. If they’ve already tried to pay, have them choose <strong>Check payment</strong> first. If a download stalls, they can open their purchase in a new tab and download it there.</p>
-      <p>Send the same code to a festival or customize it for each site. Your film stays in your storage. Add a title and short synopsis to the page so readers and search engines can find it.</p>
+      <p><strong>Blank or cut off?</strong> Try a fresh copy of the embed code and check the block height on mobile. If your site won’t run the player, link your poster to the public player instead. Add the title and a short synopsis so people can find it.</p>
+      <p><strong>Checkout stuck?</strong> If someone’s already tried to pay, have them choose <strong>Check payment</strong> first. Otherwise, <strong>Open checkout in a new tab</strong> lets them finish the same order. Ask them to keep the original tab open so they can return to the film.</p>
+      <p><strong>Download stalled?</strong> Buyers can open their purchase in a new tab and download it there. That link is private.</p>
     </div></section>
     <section id="payouts"><h2>Who owns my film and how do I get paid?</h2><div class="faq-answer">
       <p>You keep your film rights and set the price. Confirm you own the film or have permission to distribute it. Stream takes no cut.</p>
@@ -129,7 +130,7 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       <p><a href="https://docs.stripe.com/payouts">Bank payout schedules</a> · <a href="https://stripe.com/connect/pricing#payouts">Stripe payout pricing</a></p>
     </div></section>
     <section id="costs"><h2>What does it cost?</h2><div class="faq-answer">
-      <p id="tips">Stream takes <strong>0% of your sales</strong>. No subscription or listing fees. We only get paid when a viewer leaves a platform tip. The optional tip starts at 10% of the film price. Viewers can change it or choose 0% to skip it.</p>
+      <p id="tips">Stream takes <strong>0% of your sales</strong>. We don’t charge a subscription or listing fee. We only get paid when a viewer leaves a platform tip. The optional tip starts at 10% of the film price. Viewers can change it or choose 0% to skip it.</p>
       <h3 id="stripe-fees">How much do I keep?</h3>
       <p><strong>A platform tip doesn’t come out of your share.</strong> If someone tips us, we cover the extra card and tax calculation fees.</p>
       ${priceExamples()}
@@ -137,11 +138,11 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
         ['<a href="https://stripe.com/pricing?locale=en-US">U.S. cards</a>', '2.9% + 30¢ at the standard domestic rate, on the price plus sales tax. International cards and custom rates can cost more.'],
         ['<a href="https://stripe.com/tax/pricing">Stripe Tax Basic</a>', '0.5% per transaction where we’re registered to collect tax. You cover the film’s share. When Stream calculates tax directly, there’s no calculation fee.']
       ])}
-      <p>Viewers can watch right away. Transfers can take a few days while Stripe confirms fees. Your Dashboard shows the final amounts.</p>
+      <p>Viewers can watch as soon as Stream confirms payment. Your transfer can take a few days while Stripe confirms fees. The Dashboard flags estimates. Check Stripe for bank payouts.</p>
       <h3 id="storage-pricing">What will I pay for storage?</h3>
-      <p>Cloudflare R2 Standard includes 10 GB-month free across your account. That’s 10 GB stored all month. Extra storage costs $${standardRate} per GB-month for plans you start or restart from January 1, 2027. Existing plans switch to that rate on March 15, 2027.</p>
+      <p>Cloudflare R2 Standard includes 10 GB-month free across your account. That’s 10 GB stored all month. Extra storage costs $${standardRate} per GB-month for pay-as-you-go plans you start or restart from January 1, 2027. Existing pay-as-you-go plans switch to that rate on March 15, 2027.</p>
       ${storageExamples()}
-      <p>Cloudflare doesn’t charge for bandwidth. Infrequent Access has separate rates and no free allowance. <a href="https://developers.cloudflare.com/r2/pricing/">Cloudflare R2 pricing</a></p>
+      <p>R2 doesn’t charge by the gigabyte for video you send to viewers. Each play can still use <a href="#request-pricing">read requests</a>. Infrequent Access has separate rates and no free allowance. <a href="https://developers.cloudflare.com/r2/pricing/">Cloudflare R2 pricing</a></p>
       <h3 id="request-pricing">Do uploads and views cost extra?</h3>
       <p>Uploads use writes. Playback uses reads. R2 Standard only charges for requests above each free allowance.</p>
       ${requestExamples()}
@@ -172,15 +173,15 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       <p>Open a saved film or program and choose <strong>Screening Links</strong>. You can share the full cut without publishing, setting a price or connecting Stripe. For a program, add a title, include at least two films and confirm your rights.</p>
       <p>Name the link. You can add a password and a <a href="#watermark">watermark</a>. Then choose who gets in.</p>
       ${facts('Who can watch a screening', [
-        ['Invited guests', '<strong>Invited emails</strong> accepts a pasted list. Press comma, space or Enter after each address. Choose <strong>Send invitations</strong>. Each guest gets their own link and any password by email, usable on any device until it expires.'],
+        ['Invited guests', '<strong>Invited emails</strong> accepts a pasted list. Press comma, space or Enter after each address. Choose <strong>Send invitations</strong>. Each guest gets their own link and any password by email. They can open it on any device while the link is active and they have screenings left.'],
         ['Anyone with the link', 'Leave <strong>Invited emails</strong> blank and choose <strong>Create screening link</strong>. Share the link and any password yourself.']
       ])}
-      <p>Ask guests to keep invitations private. A forwarded invitation lets someone else watch under their name and use up their screenings.</p>
+      <p>Tell invited guests you’ll see <a href="#screening-progress">their viewing progress</a>. Ask them to keep the email private. A forwarded invitation lets someone else watch under their name and use up their screenings.</p>
       <h3>How do viewing limits work?</h3>
       ${facts('Screening limits', [
         ['Expiration', '30 days by default. Choose 1 to 365 days.'],
         ['Screenings', 'Set a limit for the whole link or per invited address. Leave it blank for unlimited screenings. Pressing Play counts once for the whole film or program.'],
-        ['Resume', 'Guests can pause or close the tab and return in the same browser until the link expires without using another screening. Stream checks the browser, so a copy of the cookie alone won’t work elsewhere.'],
+        ['Resume', 'Guests can resume an unfinished screening in the same browser until the link expires. They’ll need to keep their site data. Resuming doesn’t use another screening. Stream checks the browser, so a copy of the cookie alone won’t work elsewhere.'],
         ['Another screening', 'Starting over after the film or program ends, switching browsers or clearing site data uses another screening.']
       ])}
       <p><strong>Pause</strong> stops access temporarily. <strong>Revoke</strong> ends it permanently. Unpublishing or archiving leaves links active. Make a new link for each new cut.</p>
@@ -193,7 +194,7 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       <p>Under <strong>Shared links</strong>, each bar shows how much your guest watched in their most complete screening. Resuming counts as the same screening. Skipped scenes don’t count.</p>
       <p>In this program, only the first film cleared the 90% mark we use to count a film as watched. Opening and closing videos don’t count.</p>
       ${facts('Guest activity', [
-        ['Playback unconfirmed', 'Your guest pressed Play and got in, but the player hasn’t reported playback. A connection drop or a blocked update can cause this. It doesn’t count as a view.'],
+        ['Playback unconfirmed', 'Your guest pressed Play and got in, but the player hasn’t reported playback. That uses a screening. It won’t show up as a start unless the player reports it.'],
         ['No viewing activity', 'There’s no current record to show. Progress lasts up to 30 days or until access ends. Guests can delete it under <strong>Viewing privacy</strong>. That stops playback on their devices and leaves the screening count alone.']
       ])}
       <h3>Link without a guest list</h3>
@@ -246,10 +247,10 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       <p>For HEVC, AV1 or VP9 uploads, Stream makes an H.264 rental copy up to 720p at 24 fps. Buyers download the original. Test the picture, sound and captions on the TV before your screening.</p>
     </div></section>
     <section id="picture-in-picture"><h2>Does my player support picture-in-picture?</h2><div class="faq-answer">
-      <p>Yes. Once playback starts, the picture-in-picture button on the video opens a floating window if the device, browser and your site allow it.</p>
+      <p>If the device, browser and site allow it, viewers can use the picture-in-picture button on the video or look in their browser’s playback controls.</p>
     </div></section>
     <section id="offers"><h2>Can I offer both rentals and downloads?</h2><div class="faq-answer">
-      <p>Yes. Under <strong>Price</strong>, set either price or both. Leave a price blank to skip that offer. Sales are final.</p>
+      <p>Yes. Under <strong>Price</strong>, set either price or both, starting at $0.50 each. Leave a price blank to skip that offer. Sales are final.</p>
       ${facts('Viewing options', [
         ['Rental', 'You choose one hour to 30 days. The clock starts when they pay or complete a $0 checkout.'],
         ['Purchase', 'Buyers can watch and download your original file.']
@@ -269,7 +270,7 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
       <p>Pick a poster, preview and price. Publish and <a href="#embed">copy the embed code</a>. Viewers pay once. They can choose <strong>Previous title</strong> or <strong>Next title</strong>. Their caption choice carries over when available.</p>
       ${facts('Program access', [
         ['Rentals', 'All films expire together.'],
-        ['Purchases', 'Buyers can download a ZIP of the originals in screening order.'],
+        ['Purchases', 'Buyers can download individual films or a ZIP of the originals in screening order.'],
         ['New lineup or price', 'Choose <strong>Publish changes</strong> to update the player. Earlier buyers keep their edition.']
       ])}
     </div></section>
