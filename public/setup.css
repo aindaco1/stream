@@ -879,6 +879,7 @@ button.info-button:is(:hover, [aria-expanded=true]) { background: var(--subtle);
 .link-copy { display: flex; flex-wrap: wrap; gap: var(--group-gap) .5rem; align-items: end; }
 .link-copy label { flex: 1 1 12rem; min-width: 0; }
 .link-copy input { width: 100%; font-size: .875rem; }
+.screen-link [hidden], .screen-link [data-password-error]:empty { display: none; }
 .link-copy [role=status]:empty, .inline-actions:empty { display: none; }
 .screen-create > form { padding-block-start: var(--group-gap); }
 .screen-create form { max-width: 44rem; }

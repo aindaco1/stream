@@ -177,6 +177,7 @@ export function renderFilmmakerFaq(mode = 'test', territory = '', vimeoAvailable
         ['Anyone with the link', 'Leave <strong>Invited emails</strong> blank and choose <strong>Create screening link</strong>. Share the link and any password yourself.']
       ])}
       <p>Tell invited guests you’ll see <a href="#screening-progress">their viewing progress</a>. Ask them to keep the email private. A forwarded invitation lets someone else watch under their name and use up their screenings.</p>
+      <p>Forgot the password? Find the screening under <strong>Shared links</strong> and choose <strong>Show password</strong>. You can copy it there. If the link is too old to show a password, create a new link and revoke the old one.</p>
       <h3>How do viewing limits work?</h3>
       ${facts('Screening limits', [
         ['Expiration', '30 days by default. Choose 1 to 365 days.'],

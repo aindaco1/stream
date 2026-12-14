@@ -215,6 +215,20 @@ try {
         const rows = page.locator('[data-guest-progress]');
         const group = page.getByRole('article', {name:'Community screening · Sample data'});
         assert.match(await group.innerText(), /Password required/);
+        const secret = group.getByLabel('Screening password', {exact:true});
+        assert.equal(await secret.inputValue(), '');
+        const show = group.getByRole('button',{name:/Show password/});
+        await show.click();
+        await secret.waitFor({timeout:5000});
+        assert.equal(await secret.inputValue(), 'popcorn');
+        assert.ok(await group.getByRole('button',{name:/Copy password/}).isVisible());
+        await group.getByRole('button',{name:/Hide password/}).click();
+        assert.equal(await secret.inputValue(), '');
+        assert.ok(await secret.isHidden());
+        if (width === 320) {
+          await show.click();
+          await secret.waitFor({timeout:5000});
+        }
         assert.equal(await group.locator('.guest-access').count(), 0);
         assert.equal(await group.locator('progress').count(), path.includes(program.id) ? 2 : 1);
         assert.match(await group.locator('.metric-strip').textContent(), /Link visits.*Starts.*Avg. watch time/s);
@@ -357,6 +371,13 @@ try {
         assert.equal(await card.locator('[data-guest-progress]').count(),4);
         assert.equal(invitations.length, 4);
         assert.equal(await card.locator('[data-copy-screening]').count(), 0);
+        assert.equal(await card.locator('[data-show-password]').count(), Number(programInvitation));
+        if (programInvitation) {
+          await card.getByRole('button',{name:/Show password/}).click();
+          const password = card.getByLabel('Screening password');
+          await password.waitFor({timeout:5000});
+          assert.equal(await password.inputValue(), 'jury pass');
+        }
         screeningEmail = invitations[0];
         await page.goto(inbox);
         await page.getByRole('link',{name:'Open screening'}).click();

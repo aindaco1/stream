@@ -4,7 +4,12 @@
 
 [December 13, 2026](https://github.com/aindaco1/stream/releases/tag/v0.3.1) · [Verification and rollout](docs/release-evidence/v0.3.1.md)
 
-### Hosted update
+### Hosted update · Screening passwords
+
+- Forgot a screening password? Open the film or program, go to **Screening Links → Shared links** and choose **Show password**. You can copy it there. It hides again after 30 seconds or when you switch browser tabs.
+- This works for new active and paused links, including email invitations. Stream keeps an encrypted copy for the filmmaker. Revoking or expiring the link ends access to that copy. Earlier links still work, but their passwords can’t be recovered.
+
+### Hosted update · Site and checkout guidance
 
 - Clarified site compatibility, checkout in a new tab, screening limits and cost estimates on the homepage and in the FAQ. The privacy policy explains what a website editor can keep and what passes between checkout tabs.
 - When a payment field fails to load, the player points viewers to the same checkout in a new tab if that option is available. The program offer explains individual and ZIP downloads. An empty screening room directs invited guests to their private link.

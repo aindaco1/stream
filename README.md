@@ -6,7 +6,7 @@ Stream is an open-source player for independent filmmakers. Share a private scre
 
 **To get started**, [sign up](https://streamyourfilm.com/admin/sign-up) and connect a private Cloudflare R2 bucket. Stream reads your original there and prepares video as people watch. You can send screening links without connecting Stripe. To sell, finish Stripe verification, set a price and publish. Buyers can download the original. Renters get time-limited playback.
 
-**What’s new in 0.3.1?** Copy a player link or the HTML for a film or program. If your site gets in the way of checkout, viewers can finish the same order in a new tab. If the bank asks for verification, Stream checks the payment before the film starts.
+**What’s new in 0.3.1?** Copy a player link or the HTML for a film or program. If your site gets in the way of checkout, viewers can finish the same order in a new tab. If the bank asks for verification, Stream checks the payment before the film starts. For new [private screenings](#private-screenings), you can look up a forgotten password in your dashboard.
 
 Try the [free demo](https://streamyourfilm.com/example/market-street) without a card. It simulates checkout. The [cost examples](https://streamyourfilm.com/faq#costs) show card fees, tax calculation fees and estimated storage and request costs. Stream covers the extra processing and tax calculation fees on platform tips for new marketplace orders.
 
@@ -72,6 +72,8 @@ New uploads start out private. If you only want private screenings, leave both p
 ### Private screenings
 
 Open a film or program on the **Dashboard**. In **Screening Links**, you can share it without checkout, even if you've set a price in **Price**. You can add a password, limit access to invited email addresses or do both. Set an expiration date and a screening limit for the whole group or for each guest.
+
+Use a password just for that screening. Under **Shared links**, choose **Show password** to see or copy it for 30 seconds. This works on new active or paused links, including email invitations. Older links only have a one-way password hash. If you forget one of those passwords, create a replacement link and revoke the old one.
 
 Choose **Send invitations** to email each guest a personal link and any password you set. Guests can open the link on another device if it’s active and they have screenings left. Links expire after 30 days by default. Choose 1 to 365 days. Anyone with the email can use that guest’s screenings and add to their viewing history. Leave the guest list blank to copy and send a shared link yourself. Older shared URLs with a guest list still use the previous 15-minute email check.
 
