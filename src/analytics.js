@@ -68,14 +68,16 @@ export function analyticsReports(db, transaction, overdueFeeCount) {
   const totals = `COUNT(a.id) FILTER (WHERE a.id NOT LIKE 'p-%') AS films,
     COUNT(a.id) FILTER (WHERE a.id LIKE 'p-%') AS programs,
     ${platformMetrics.map(key => `COALESCE(SUM(a.${key}),0) AS ${key}`).join(', ')}`;
-  const pageSize = 25;
-  function report(owner, page, sort) {
+  function report(owner, page, sort, rowLimit) {
     const global = owner === null;
     const account = global ? null : db.prepare(`SELECT COALESCE(l.email,m.id) AS label FROM makers m
       LEFT JOIN login_addresses l ON l.owner=m.id AND l.audience='filmmaker' WHERE m.id=?`).get(owner);
     if (!global && !account) return null;
     const makers = db.prepare('SELECT COUNT(*) AS n FROM makers').get().n;
     const size = global ? makers : db.prepare(`SELECT COUNT(*) AS n FROM (${allTitles}) WHERE owner=?`).get(owner).n;
+    const allowAll = size <= 250;
+    const limit = rowLimit === 'all' && allowAll ? 'all' : ['50', '100'].includes(rowLimit) ? rowLimit : '25';
+    const pageSize = limit === 'all' ? Math.max(1, size) : Number(limit);
     const pages = Math.max(1, Math.ceil(size / pageSize));
     page = Number.isSafeInteger(page) ? Math.max(1, Math.min(pages, page)) : 1;
     const offset = (page - 1) * pageSize;
@@ -107,7 +109,7 @@ export function analyticsReports(db, transaction, overdueFeeCount) {
       FROM viewer_test_orders o JOIN (${allTitles}) f ON f.id=o.filmId AND f.owner=o.owner
       WHERE o.paidAt BETWEEN ? AND ? AND ${paid} ${global ? '' : 'AND o.owner=?'}
       GROUP BY day`).all(start * 86400, through, ...(global ? [] : [owner]));
-    return { owner, label:account?.label, total, makers, rows, page, pages, sort, start, days,
+    return { owner, label:account?.label, total, makers, rows, page, pages, sort, limit, size, allowAll, start, days,
       overdueFees:global ? overdueFeeCount() : 0 };
   }
   function programRows(owner, withDetails) {
@@ -159,8 +161,8 @@ export function analyticsReports(db, transaction, overdueFeeCount) {
           published: Boolean(published ?? listedFilmIds.includes(id)), ...(includeSubtitles && { subtitleTracks: JSON.parse(subtitleTracks) }), stats };
       });
     },
-    platformReport(owner, page = 1, sort) {
-      return transaction(() => report(owner, page, sort), true);
+    platformReport(owner, page = 1, sort, limit) {
+      return transaction(() => report(owner, page, sort, limit), true);
     }
   };
 }

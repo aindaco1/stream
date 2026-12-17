@@ -7,7 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import axe from 'axe-core';
+import {createRequire} from 'node:module';
+import {axeViolations} from '@dustwave/test-core/rendering';
+const scriptPath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 import { auditPageMetadata } from '@dustwave/test-core/page-metadata';
 import { canonical } from '../src/public-discovery.js';
 import { chromium, firefox, webkit } from 'playwright';
@@ -87,7 +89,7 @@ try {
       if (res) assert.equal(res.status(),200,path);
       assert.equal(await page.getByRole('heading', {level:1}).count(), 1, 'One accessible page heading');
       if (canonical(path)) {
-        const errors = await page.evaluate('(' + auditPageMetadata + ')(document, location.pathname)');
+        const errors = await page.evaluate('(' + auditPageMetadata + ')(document, location.pathname, {image:{width:1200,height:630,type:"image/png"}})');
         assert.deepEqual(errors, []);
         const metadata = await page.evaluate(() => {
           const tag = key => document.querySelector('meta[property="' + key + '"], meta[name="' + key + '"]')?.content;
@@ -95,13 +97,11 @@ try {
             ids: [...document.querySelectorAll('[id]')].map(el => el.id),
             links: [...document.links].filter(a => a.origin === location.origin && a.hash).map(a => a.pathname + a.hash),
             url: document.querySelector('link[rel=canonical]').href,
-            matches: ['title','description','image','image:alt'].every(key =>
-              tag('og:' + key) && tag('og:' + key) === tag('twitter:' + key)),
             valid: tag('og:title') === document.title && tag('og:description') === tag('description')
           };
         });
         const {ids, links:local, ...tags} = metadata;
-        assert.deepEqual(tags, {url:canonical(path), matches:true, valid:true});
+        assert.deepEqual(tags, {url:canonical(path), valid:true});
         assert.equal(new Set(ids).size, ids.length, path + ' duplicate IDs');
         anchors.set(path, new Set(ids));
         for (const link of local) links.add(link);
@@ -352,10 +352,8 @@ try {
         assert.equal(await help.getAttribute('aria-expanded'),'false');
         assert.ok(await help.evaluate(el=>el === document.activeElement));
       }
-      await page.evaluate(axe.source);
-      const result=await page.evaluate(async()=>{
-        const {violations}=await window.axe.run(document, {runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
-        const problems=violations.map(v=>[v.id, v.nodes.length, v.nodes[0].target, v.nodes[0].failureSummary]);
+      const violations = await axeViolations(page, {scriptPath, tags:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']});
+      const result=await page.evaluate((problems)=>{
         const overflow=document.documentElement.scrollWidth-innerWidth;
         if (overflow>1) problems.push(['Overflow',overflow,[...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1).slice(-5).map(el=>el.tagName+'.'+el.className)]);
         // Container queries use rem. Check enlarged text separately from the viewport sweep.
@@ -372,7 +370,7 @@ try {
         }
         root.style.removeProperty('font-size');
         return problems;
-      });
+      }, violations);
       for (const issue of result) issues.add(width+' '+path.replace(/[fp]-[a-f0-9-]{36}/g,id=>id[0])+' '+JSON.stringify(issue));
       if (path === '/' && width === 320) {
         // WebKit reported a ResizeObserver loop as the demo changed panels.

@@ -13,6 +13,8 @@ export const workspaceScripts = {
   '/setup/program-editor.js': '../public/program-editor.js',
   '/setup/field-help.js': '../public/field-help.js',
   '/setup/analytics-refresh.js': '../public/analytics-refresh.js',
+  '/setup/multi-item.js': '@dustwave/admin-shell/multi-item-input-browser',
+  '/setup/table-rows.js': '@dustwave/admin-shell/table-rows-browser',
   '/setup/mailbox.js': './mailbox.js',
   '/setup/dashboard.js': '../public/setup-dashboard.js',
   '/setup/save-state.js': '../public/save-state.js',

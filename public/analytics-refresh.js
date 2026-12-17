@@ -1,5 +1,23 @@
 import './chart.js';
 
+const choices = document.querySelector('[data-report-rows]');
+if (choices) {
+  await import('./table-rows.js');
+  const header = DustWaveAdminShellTableRows.createHeader(document, {
+    key: 'directory', value: choices.dataset.reportRows, rowsLabel: 'Rows', allLabel: 'All',
+    onChange(size) {
+      const url = new URL(location.href);
+      url.searchParams.delete('page');
+      url.searchParams.set('rows', size);
+      url.hash = 'directory';
+      location.assign(url);
+    }
+  });
+  if (choices.dataset.all !== 'true') header.querySelector('[data-table-rows]').lastElementChild.remove();
+  header.querySelector('[data-table-count]').textContent = choices.dataset.total + ' total';
+  choices.replaceWith(header);
+}
+
 // Only refresh the figures. A filmmaker may be editing a price or watching a preview.
 const overview = document.querySelector('[data-report="overview"]');
 const progress = document.querySelectorAll('[data-guest-progress], [data-group-progress]');
