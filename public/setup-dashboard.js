@@ -41,6 +41,7 @@ for (const builder of document.querySelectorAll('.film-sharing')) {
     frame.style.cssText = posterFrameStyle(layout.height);
     code.value = iframeCode(layout, frame.title);
     builder.querySelector('.public-player').href = link.value = layout.src;
+    link.dispatchEvent(new Event('change'));
     manual.hidden = true;
     if (editor) {
       editor.elements.show.value = selection;

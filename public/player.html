@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  {{siteIcons}}{{discovery}}
+  {{siteIcons}}{{discovery}}{{shareHead}}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="{{description}}">
   <title>{{title}} · Stream</title>
@@ -29,7 +29,7 @@
     <div class="details">
       <div class="title-block">{{detailsTitle}}<p id="program-now" role="status" hidden></p></div>
       {{playerFallback}}{{filmInfo}}
-      <button type="button" id="play">Play {{preview}}-second preview</button>{{exampleOffers}}
+      <button type="button" id="play">Play {{preview}}-second preview</button>{{exampleOffers}}{{playerShare}}
     </div>
     <section id="purchase" aria-label="Film offers" hidden>
       <p id="terms"></p>{{watermarkNotice}}

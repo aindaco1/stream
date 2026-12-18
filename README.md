@@ -69,6 +69,12 @@ Configure a Managed Turnstile widget for the workspace hostname. Set `STREAM_TUR
 
 New uploads start out private. If you only want private screenings, leave both prices blank. Clearing a price turns off that offer for new orders. For a published program, choose **Publish changes** to apply edits.
 
+### Share a public title
+
+Choose **Share** beside **Copy player link** on a published film or program.
+Viewers can also share directly from the player. The [preview card](docs/embed-compatibility.md#social-sharing)
+uses your public thumbnail or a title card. To send a private cut, use Screening Links.
+
 ### Private screenings
 
 Open a film or program on the **Dashboard**. In **Screening Links**, you can share it without checkout, even if you've set a price in **Price**. You can add a password, limit access to invited email addresses or do both. Set an expiration date and a screening limit for the whole group or for each guest.

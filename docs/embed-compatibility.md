@@ -14,15 +14,11 @@ Discovery doesn’t guarantee a working player. For example, [WordPress can sand
 
 ## Social sharing
 
-**Planned for films and programs.** A filmmaker should be able to paste the same public player link into a message, a post or a website. A compatible editor can embed the player. Other apps can show a card that opens the player.
+Choose **Share** beside the player link on a published film or program, or use the Share button in the public player. A new selection in the dashboard updates both the copied URL and the share destinations. The mobile dialog supports device sharing where available, social links, email and copying by hand if clipboard access is blocked.
 
-**Keep [oEmbed discovery](https://oembed.com/#section4) as the default.** Each published player already includes a link in its HTML that tells editors where to fetch the embed code. Follow the [provider guidance](https://oembed.com/#section7.1) and skip registry submission unless we can reproduce a failure in a specific app and confirm it requires a listing. A listing won’t fix an editor that discovers the player but blocks playback.
+Stream uses the public viewer URL, preserving the poster and visible fields. It removes `fbclid` and the five standard UTM parameters before validating the address. Unrecognized parameters disable discovery and sharing. Private screenings, invitations, receipts, recovery links and checkout pages have no social actions.
 
-### First release
-
-1. **Keep the link working.** In local tests, adding `fbclid` or `utm_source` to either kind of player removed discovery and the fallback link. Strip only known campaign parameters before [validating the public URL](../src/oembed.js). Preserve the chosen poster and visible fields. Keep rejecting unknown parameters and private URLs.
-2. **Show the filmmaker’s artwork.** Render [Open Graph](https://ogp.me/) and X card tags in the initial HTML. Use the title, visible synopsis and film or program thumbnail. Fall back to a title card. Aim for a 1200 × 630 image [under 600 KB](https://developers.facebook.com/documentation/business-messaging/whatsapp/link-previews). Include the thumbnail URL and actual dimensions in oEmbed, respecting requested size limits.
-3. **Keep previews public only.** Review the [viewer crawler rules](../worker/viewer-basics.js). Allow preview clients to fetch public cards, artwork and discovery responses. Exclude screenings, sign-in, orders and private media. Check publication on each request. Unpublishing must stop new fetches, though other apps may retain cached copies.
+The player HTML includes Open Graph and X cards. Its [oEmbed](../src/oembed.js) response advertises the same 1200 × 630 JPEG. This uses the published thumbnail or a title card. Fetching it checks publication again and never starts playback. Unpublishing stops new fetches, though other apps may retain cached copies.
 
 **Check before release.** Use team-owned test titles. Compare a film and a program with and without campaign parameters. Try Facebook, LinkedIn, WhatsApp and Messages for cards, and Mastodon for oEmbed. Record card display, playback and sandbox checkout separately. Test private URLs only in local fixtures.
 

@@ -172,6 +172,21 @@ test('drafts are private, author-owned and support a selected preview before Str
   await catalog.verify(id);
 });
 
+test('public sharing and embed code keep the published program title through draft edits', async t => {
+  const { catalog, id, store, owner, save, enablePayments } = await workspace(t);
+  enablePayments();
+  save();
+  await catalog.publish(owner, id);
+  save({ title: 'Unannounced lineup' });
+  const html = renderDashboard({ csrf: 'test', owner, origin: 'http://localhost',
+    films: store.dashboardFilms(owner), programs: store.programs(owner), draft: {} });
+  const builder = html.match(/<section class="film-sharing"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(builder);
+  assert.match(builder, /class="stream-share"/);
+  assert.match(builder, /<iframe [^>]*title="Night screening"/);
+  assert.doesNotMatch(builder, /Unannounced lineup/);
+});
+
 test('orders pin the lineup, terms, originals and member play counts across edits and withdrawal', async t => {
   const w = await workspace(t);
   const { catalog, id, store, owner, account, first, second, opening, data, save, originals } = w;

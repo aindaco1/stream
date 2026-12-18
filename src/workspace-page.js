@@ -1,3 +1,4 @@
+import { shareHead } from './workspace-assets.js';
 import { canonical } from './public-discovery.js';
 import { faqLink, siteBrand, siteFooter, siteIcons } from './site-frame.js';
 import { escapeHtml } from './film-embed.js';
@@ -68,6 +69,7 @@ export function workspacePage(title, csrf, content, { dashboard = false, builder
     ${turnstile ? '<script src="/setup/turnstile-size.js" defer></script>' : ''}
     ${signIn ? '<script src="/setup/sign-in.js" defer></script>' : csrf && !admin ? `<script type="module" src="/setup/navigation.js"${builder ? ' blocking="render"' : ''}></script>` : ''}
     ${(builder || admin) && csrf ? '<script type="module" src="/setup/analytics-refresh.js"></script>' : ''}
+    ${builder ? shareHead : ''}
     ${builder ? '<script type="module" src="/setup/dashboard.js"></script>' : ''}
     ${programEditor ? '<script type="module" src="/setup/program-editor.js"></script>' : ''}
     ${builder || programEditor ? '<script type="module" src="/setup/thumbnail.js"></script>' : ''}
