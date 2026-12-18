@@ -1,5 +1,9 @@
 # Stream changelog
 
+## Unreleased
+
+- Share published films and programs from the dashboard or player. Public previews use the selected details and artwork. See [Social sharing](docs/embed-compatibility.md#social-sharing).
+
 ## 0.3.2 · Screening invitations and analytics
 
 - Keep incomplete email addresses in the invitation field for correction. The limit stays at 100 guests.

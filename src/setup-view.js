@@ -447,7 +447,8 @@ function embedBuilder(film, url, previewUrl, selection, style, program = false) 
   const lineupSize = film.publishedOffer?.lineup?.length ?? film.members?.length ?? 0;
   const layoutFor = source => embedLayout(source, fields, populated, program, style, lineupSize);
   const layout = layoutFor(url);
-  const code = iframeCode(layout, film.title);
+  const publicTitle = film.publishedOffer?.title ?? film.title;
+  const code = iframeCode(layout, publicTitle);
   const options = infoFields.map(field =>
     `<label><input type="checkbox" name="include" value="${field.name}"${fields.includes(field) ? ' checked' : ''}> ${program && field.name === 'byline' ? 'Bylines' : field.label}</label>`).join('');
   let pricingNote = '';
@@ -470,12 +471,12 @@ function embedBuilder(film, url, previewUrl, selection, style, program = false) 
       <div><label for="code-${escapeHtml(film.id)}">Embed code</label>
         <textarea id="code-${escapeHtml(film.id)}" class="embed-code" readonly spellcheck="false" rows="3">${escapeHtml(code)}</textarea></div>
       <div class="film-actions"><button class="secondary copy-embed" type="button">Copy embed code</button>
-        <button class="secondary copy-player" type="button">Copy player link</button><span class="copy-status" role="status"></span></div>
+        <button class="secondary copy-player" type="button">Copy player link</button><div class="stream-share" hidden></div><span class="copy-status" role="status"></span></div>
       <div class="manual-copy" hidden><label>Public player link<input class="player-link" readonly value="${escapeHtml(layout.src)}"></label></div>
       <p class="hint">If your site asks for a URL, paste the player link. You can also link a still or a title to it. <a href="/setup/faq#embed">Where do I paste it?</a></p>
     </div>
     <div class="embed-preview"><div class="preview-heading"><h4>${program ? 'Published embed preview' : 'Live preview'}</h4><a class="public-player" href="${escapeHtml(layout.src)}">Open public player</a></div>
-      ${pricingNote}${iframeCode(layoutFor(previewUrl), film.title, false)}</div>
+      ${pricingNote}${iframeCode(layoutFor(previewUrl), publicTitle, false)}</div>
     </section>`;
 }
 

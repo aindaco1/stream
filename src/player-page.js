@@ -1,5 +1,8 @@
 import { escapeHtml, renderPosterParts, selectedFields } from './film-embed.js';
 import { exampleTitle, examplePrices } from './example-checkout.js';
+import { socialPreview } from '@dustwave/site-shell/social-preview';
+import { previewImage } from './oembed.js';
+import { shareHead } from './workspace-assets.js';
 import { siteIcons } from './site-frame.js';
 
 export function renderPlayer(template, { published, style, fields, program, posterUrl, previewSeconds, payable, checkout, recovery, mode, discovery = '', playerUrl, example = false, editor = false }) {
@@ -7,7 +10,13 @@ export function renderPlayer(template, { published, style, fields, program, post
   const description = published?.info?.synopsis && fields.some(field => field.name === 'synopsis')
     ? published.info.synopsis : published ? `Watch ${published.title} in the filmmaker’s Stream player.` : 'Private screening.';
   const values = {
-    siteIcons, discovery, paymentMode: mode, playerScript: editor ? '/setup/poster-display.js' : example ? '/play-excerpt.js' : '/app.js',
+    siteIcons, discovery,
+    shareHead: published && playerUrl ? shareHead + socialPreview({
+      title: published.title, url: playerUrl, description,
+      ...previewImage(new URL(playerUrl))
+    }) : '',
+    playerShare: published && playerUrl ? '<div class="stream-share" hidden></div>' : '',
+    paymentMode: mode, playerScript: editor ? '/setup/poster-display.js' : example ? '/play-excerpt.js' : '/app.js',
     title, description: escapeHtml(description), style, poster: posterUrl ? ` poster="${escapeHtml(posterUrl)}"` : '',
     playerFallback: playerUrl ? `<label id="player-fallback">Player won’t load? Copy this link and paste it into a new tab.<input readonly type="url" value="${escapeHtml(playerUrl)}"></label>` : '',
     downloadControl: example ? '<a id="example-download" href="/example/market-street/film.mp4" download="A Trip Down Market Street.mp4">Download the film (MP4, 18.4 MB)</a>'

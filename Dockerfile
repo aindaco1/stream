@@ -1,5 +1,5 @@
 FROM docker.io/library/node:24.22.1-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap ffmpeg python3 ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap ffmpeg python3 ca-certificates fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv/stream
 COPY package.json package-lock.json ./

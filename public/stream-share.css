@@ -1,0 +1,23 @@
+.stream-share {
+  --share-ink: var(--ink);
+  --share-surface: var(--paper);
+  font: 600 1rem/1.4 var(--sans, Arial, sans-serif);
+}
+.stream-share [data-share-open] {
+  color: var(--ink); background: transparent; border: 1px solid currentColor;
+  padding: .5rem .85rem; border-radius: 3px;
+}
+.stream-share [data-share-open]:hover { background: var(--ink); color: var(--paper); }
+.stream-share .dw-share-sheet :is(button, input, a) { color: var(--ink); }
+.stream-share .dw-share-sheet button:focus-visible { outline-color: var(--ink); }
+body[data-poster]:not(.paying) .details:has(.stream-share:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+}
+.details:has(.stream-share) > :not(#play, .stream-share) { grid-column: 1 / -1; }
+body.paying .stream-share { display: none; }
+@media (max-width: 410px) {
+  .details .stream-share [data-share-open] span { display: none; }
+  .details .stream-share [data-share-open] { padding: .5rem; }
+}
+.stream-share input:not(:focus) + [role=tooltip] { display:none; }
+.stream-share [role=tooltip] { display:block; margin-block:.5rem; font-weight:400; }

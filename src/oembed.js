@@ -14,6 +14,18 @@ export function playerId(url, origin) {
   return /^\/embed\/([a-z0-9-]+)$/.exec(url.pathname)?.[1];
 }
 
+export function publicPlayer(url, origin) {
+  const clean = new URL(url);
+  for (const key of ['fbclid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) {
+    if (clean.searchParams.has(key)) clean.searchParams.delete(key);
+  }
+  return playerId(clean, origin) ? clean : null;
+}
+
+export function previewImage(player) {
+  return { image: player.origin + player.pathname + '/card.jpg', width: 1200, height: 630 };
+}
+
 export function discoveryLink(player, origin) {
   if (!playerId(player, origin)) return '';
   const endpoint = new URL('/oembed', origin);
@@ -30,12 +42,15 @@ export function serveOEmbed(params, origin, catalog, send, fail) {
   for (const key of ['maxwidth', 'maxheight']) {
     if (params.has(key) && !/^[1-9]\d{0,8}$/.test(params.get(key))) return fail(400);
   }
-  const player = URL.parse(params.get('url'));
-  if (!player) return fail(400);
+  const input = URL.parse(params.get('url'));
+  if (!input) return fail(400);
+  const player = publicPlayer(input, origin);
+  if (!player) return fail(404);
   const id = playerId(player, origin);
   const film = id && catalog?.get(id, { entitled: false });
   if (!film || film.id !== id) return fail(404);
 
+  const card = previewImage(player);
   const program = film.type === 'program';
   const show = player.searchParams.get('show');
   const fields = program && show === null ? infoFields : selectedFields(show || '');
@@ -45,6 +60,7 @@ export function serveOEmbed(params, origin, catalog, send, fail) {
   const height = Math.min(layout.height, Number(params.get('maxheight')) || layout.height);
   return send(200, 'application/json; charset=utf-8', JSON.stringify({
     version: '1.0', type: 'video', provider_name: 'Stream', provider_url: 'https://streamyourfilm.com/',
+    thumbnail_url: card.image, thumbnail_width: card.width, thumbnail_height: card.height,
     title: film.title, width, height, html: iframeCode({ src: player.href, width, height }, film.title)
   }), { 'Access-Control-Allow-Origin': '*' });
 }

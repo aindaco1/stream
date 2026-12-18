@@ -1756,6 +1756,15 @@ try {
         const creditsCode = await code.inputValue();
         assert.equal(embedUrl, publicUrl + '?poster=broadside&show=credits');
         assert.equal(await sharing.locator('.public-player').getAttribute('href'), embedUrl);
+        for (const scope of [sharing, frame]) {
+          const open = scope.locator('[data-share-open]');
+          await open.click();
+          const dialog = scope.locator('.dw-share-sheet');
+          const post = new URL(await dialog.locator('[data-network=x]').getAttribute('href'));
+          assert.equal(post.searchParams.get('url'), embedUrl);
+          await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+          assert.equal(await dialog.isVisible(), false);
+        }
         assert.ok(creditsCode.includes(embedUrl.replace('&', '&amp;')));
         assert.ok(!(await code.inputValue()).includes(savedKey));
         await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }) && true);

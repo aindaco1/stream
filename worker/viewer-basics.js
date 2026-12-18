@@ -6,7 +6,7 @@ export function publicViewerBasics(request,env) {
   const destination = canonical(path);
   if (destination) return Response.redirect(destination,303);
   if (['/favicon.svg','/favicon.ico','/apple-touch-icon.png'].includes(path)) return env.ASSETS.fetch(request);
-  if (path === '/robots.txt') return new Response(request.method === 'HEAD' ? null : 'User-agent: *\nDisallow: /\n',{
+  if (path === '/robots.txt') return new Response(request.method === 'HEAD' ? null : 'User-agent: *\nAllow: /embed/\nAllow: /oembed?\nDisallow: /\n',{
     headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=3600'}
   });
 }

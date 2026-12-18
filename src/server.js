@@ -8,7 +8,8 @@ import { examplePath } from './example-checkout.js';
 import { createServer } from 'node:http';
 import { createCipheriv } from 'node:crypto';
 import { open, readFile } from 'node:fs/promises';
-import { exampleMedia } from './workspace-assets.js';
+import { publicCard } from './social-card.js';
+import { exampleMedia, shareAssets } from './workspace-assets.js';
 import { pathToFileURL } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { createRentalAuthority } from './rental.js';
@@ -20,7 +21,7 @@ import { agreementForPath } from './filmmaker-agreement.js';
 import { canImportVimeo, renderFilmmakerFaq } from './filmmaker-help.js';
 import { createSetup } from './setup.js';
 import { accessPath } from './workspace-access.js';
-import { discoveryLink, serveOEmbed } from './oembed.js';
+import { discoveryLink, publicPlayer, serveOEmbed } from './oembed.js';
 import { escapeHtml, posterChoice, selectedFields } from './film-embed.js';
 import { editorPosterFrame, editorPosterHeaders, exampleHeaders, examplePlayer, renderPlayer, stripePlayerHeaders } from './player-page.js';
 import { programPresentation, streamProgramArchive } from './program-delivery.js';
@@ -28,6 +29,8 @@ import { stripeMode } from './stripe-mode.js';
 import { playbackSettings } from './operator.js';
 import { filmSpec, sourceFromEnv } from './config.js';
 const assets = new Map([
+  ...Object.entries(shareAssets).map(([path, file]) => [path, [import.meta.resolve(file),
+    path.endsWith('.css') ? 'text/css' : path.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript']]),
   ['/favicon.svg', ['../public/favicon.svg', 'image/svg+xml']],
   ['/favicon.ico', ['../public/favicon.ico', 'image/x-icon']],
   ['/apple-touch-icon.png', ['../public/apple-touch-icon.png', 'image/png']],
@@ -306,6 +309,12 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         const bytes = await catalog.poster(poster[1], {revision:poster[2], memberId:poster[3]});
         return bytes ? send(200, 'image/jpeg', bytes) : fail(404);
       }
+      const card = /^\/embed\/([a-z0-9-]+)\/card\.jpg$/.exec(path);
+      if (card && catalog) {
+        if (!read) return fail(405);
+        const bytes = await publicCard(catalog, card[1]);
+        return bytes ? send(200, 'image/jpeg', bytes) : fail(404);
+      }
       if (path === '/oembed') {
         if (!read) return fail(405);
         return serveOEmbed(new URL(req.url, origin).searchParams, origin, catalog, send, fail);
@@ -322,9 +331,10 @@ export async function makeServer(openMaker, { setup, publicOrigin, catalog, chec
         const show = params.get('show'), style = posterChoice(params.get('poster') ?? published?.posterTemplate ?? published?.info?.posterTemplate);
         const fields = selectedFields(show || '');
         const program = spec.type === 'program' && (published ? programPresentation(published, show === null ? undefined : fields) : { title: 'Private screening', lineup: [] });
-        const discovery = embed && published?.id === id && catalog ? discoveryLink(player, origin) : '';
+        const clean = embed && published?.id === id && catalog && publicPlayer(player, origin);
+        const discovery = clean ? discoveryLink(clean, origin) : '';
         const html = renderPlayer(template, { published, style, fields, program, payable, checkout, recovery, mode,
-          discovery, playerUrl: discovery ? player.href : '',
+          discovery, playerUrl: clean ? clean.href : '',
           posterUrl: published?.thumbnail ? '/film/' + id + '/thumbnail.jpg' : '', previewSeconds: spec.previewSeconds });
         return send(200, 'text/html; charset=utf-8', html, payable ? stripePlayerHeaders : {});
       }

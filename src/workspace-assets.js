@@ -32,7 +32,20 @@ export const exampleMedia = {
   '/example/market-street/film.mp4': '../public/market-street.mp4'
 };
 
+// Shared by the local viewer, hosted player and filmmaker workspace.
+export const shareAssets = {
+  '/share-links-browser.js': '@dustwave/site-shell/share-links-browser',
+  '/share-bar-browser.js': '@dustwave/site-shell/share-bar-browser',
+  '/share-bar.css': '@dustwave/site-shell/share-bar.css',
+  '/share-icons.svg': '@dustwave/site-shell/share-icons.svg',
+  '/stream-share.js': '../public/stream-share.js',
+  '/stream-share.css': '../public/stream-share.css'
+};
+
+export const shareHead = '<link rel="stylesheet" href="/share-bar.css"><link rel="stylesheet" href="/stream-share.css"><script type="module" src="/stream-share.js"></script>';
+
 export const workspaceAssets = {
+  ...shareAssets,
   ...exampleMedia,
   ...workspaceScripts,
   '/favicon.svg': '../public/favicon.svg',

@@ -448,3 +448,56 @@ test('oEmbed discovery exposes only published player URLs, display choices and p
   assert.equal((await fetch(link)).status, 404);
   assert.equal((await fetch(lineup)).status, 404);
 });
+
+test('social previews keep display choices, drop campaign parameters and stop at unpublication', async t => {
+  const { default: sharp } = await import('sharp');
+  const poster = await sharp({ create: { width: 100, height: 70, channels: 3, background: 'tomato' } }).jpeg().toBuffer();
+  const films = new Map([
+    ['feature', { id: 'feature', title: 'A "film" & <test>', info: { synopsis: 'Selected summary' }, thumbnail: 'test' }],
+    ['shorts', { id: 'shorts', title: 'The lineup', type: 'program', lineup: [] }]
+  ]);
+  const catalog = {
+    get: (id, { entitled }) => films.get(id) || (entitled && { id, title: 'Retired' }),
+    poster: async () => poster
+  };
+  const service = await makeServer(null, { catalog });
+  await new Promise(resolve => service.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => service.close(resolve)));
+  const origin = 'http://127.0.0.1:' + service.address().port;
+  for (const id of films.keys()) {
+    const url = origin + '/embed/' + id;
+    const campaign = url + '?show=synopsis&poster=broadside&fbclid=private&utm_source=private';
+    const html = await (await fetch(campaign)).text();
+    assert.match(html, /class="stream-share" hidden/);
+    assert.ok(html.includes('property="og:url" content="' + url + '?show=synopsis&amp;poster=broadside"'));
+    assert.doesNotMatch(html, /fbclid|utm_source/);
+    if (id === 'feature') {
+      assert.match(html, /property="og:description" content="Selected summary"/);
+      assert.doesNotMatch(await (await fetch(url)).text(), /Selected summary/);
+    }
+    const embed = await (await fetch(origin + '/oembed?url=' + encodeURIComponent(campaign))).json();
+    assert.doesNotMatch(embed.html, /fbclid|utm_source/);
+    assert.equal(embed.thumbnail_url, url + '/card.jpg');
+    const image = await fetch(embed.thumbnail_url);
+    assert.equal(image.status, 200);
+    const meta = await sharp(Buffer.from(await image.arrayBuffer())).metadata();
+    assert.deepEqual([meta.format, meta.width, meta.height], ['jpeg', 1200, 630]);
+    for (const extra of ['?token=guest','?order=private&utm_source=a','?show=credits&show=synopsis']) {
+      assert.doesNotMatch(await (await fetch(url + extra)).text(), /stream-share|og:image|application\/json\+oembed/);
+    }
+    if (id === 'feature') {
+      // Withdraw the film while the poster is in flight.
+      catalog.poster = async () => { films.delete(id); return poster; };
+      assert.equal((await fetch(embed.thumbnail_url)).status, 404);
+    }
+    films.delete(id);
+    assert.equal((await fetch(embed.thumbnail_url)).status, 404);
+    assert.doesNotMatch(await (await fetch(url)).text(), /stream-share|og:image|application\/json\+oembed|Retired/);
+  }
+});
+
+test('viewer crawlers can request public embeds and oEmbed while other paths stay excluded', async () => {
+  const { publicViewerBasics } = await import('../worker/viewer-basics.js');
+  const rules = publicViewerBasics(new Request('https://watch.streamyourfilm.com/robots.txt'));
+  assert.equal(await rules.text(), 'User-agent: *\nAllow: /embed/\nAllow: /oembed?\nDisallow: /\n');
+});

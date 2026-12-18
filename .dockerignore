@@ -15,6 +15,8 @@
 !shared/dust-wave-platform/packages/coupon-core/**
 !shared/dust-wave-platform/packages/admin-shell/
 !shared/dust-wave-platform/packages/admin-shell/**
+!shared/dust-wave-platform/packages/site-shell/
+!shared/dust-wave-platform/packages/site-shell/**
 !shared/dust-wave-platform/packages/tax-core/
 !shared/dust-wave-platform/packages/tax-core/**
 !shared/dust-wave-platform/packages/worker-core/
