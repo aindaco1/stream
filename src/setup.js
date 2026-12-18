@@ -220,7 +220,7 @@ export async function createSetup({
     if (admin) {
       if (!session) return get ? redirect(signInPath) : reject(401, 'Sign in as a super admin.');
       if (get && path === basePath) {
-        const report = store.platformReport(searchParams.get('maker'), Number(searchParams.get('page') || 1), searchParams.get('sort'));
+        const report = store.platformReport(searchParams.get('maker'), Number(searchParams.get('page') || 1), searchParams.get('sort'), searchParams.get('rows'));
         if (!report) return reject(404, 'Filmmaker unavailable.');
         if (metricsOnly) return metrics(renderPlatformDashboard(session.csrf, report, true, mode));
         return html(200, renderPlatformDashboard(session.csrf, report, false, mode), {'Content-Security-Policy': csp + "; connect-src 'self'"});

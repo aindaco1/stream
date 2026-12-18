@@ -1,5 +1,10 @@
 # Stream changelog
 
+## 0.3.2 · Screening invitations and analytics
+
+- Keep incomplete email addresses in the invitation field for correction. The limit stays at 100 guests.
+- Choose 25, 50 or 100 rows per page in the admin directory. All is available for up to 250 entries.
+
 ## 0.3.1 · Embeds and checkout
 
 [December 13, 2026](https://github.com/aindaco1/stream/releases/tag/v0.3.1) · [Verification and rollout](docs/release-evidence/v0.3.1.md)

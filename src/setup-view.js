@@ -313,6 +313,7 @@ function platformDirectory(report, metricsOnly) {
     const query = new URLSearchParams();
     if (maker !== null) query.set('maker', maker);
     if (number > 1) query.set('page', String(number));
+    if (report.limit && report.limit !== '25') query.set('rows', report.limit);
     if (order !== 'income') query.set('sort', order);
     return '/setup/admin' + (query.size ? '?' + escapeHtml(query.toString()) : '');
   };
@@ -351,6 +352,7 @@ function platformDirectory(report, metricsOnly) {
   return `<section id="directory" class="film-card platform-directory">
     <header class="section-head"><h2>${heading}</h2>
       <label class="analytics-columns"><input type="checkbox"> More columns</label></header>
+    ${report.size > 25 ? `<div data-report-rows="${report.limit}" data-total="${report.size}" data-all="${report.allowAll}"></div>` : ''}
     <div class="analytics-table" role="region" aria-label="${heading} by performance" tabindex="0">
       <table><thead><tr>${header('name',platform ? 'Filmmaker' : 'Title')}${keys.map(k => header(k, labels[k])).join('')}</tr></thead>${tbody}</table>
     </div>${paging}

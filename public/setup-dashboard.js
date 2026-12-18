@@ -1,3 +1,4 @@
+import './multi-item.js';
 import './chart.js';
 import { mountFieldHelp } from './field-help.js';
 import { watchSave } from './save-state.js';
@@ -182,77 +183,38 @@ for (const form of document.querySelectorAll('.screen-create form')) {
   // Keep the original textarea as a working list field without JS.
   if (!window.FormDataEvent) continue;
   const { emails, scope } = form.elements;
-  const guests = new Set();
-  const field = document.createElement('div');
-  field.className = 'invite-list';
+  const field = DustWaveAdminShellMultiItem.create(document, {
+    input: emails, separator: emailSeparator, limit: invitationLimit,
+    normalize: text => mailbox(text)?.toLowerCase(),
+    removeLabel: email => 'Remove ' + email
+  });
+  field.classList.add('invite-list');
   const status = document.createElement('small');
   status.setAttribute('role', 'status');
-  emails.before(field, status);
-  field.append(emails);
+  field.after(status);
 
-  function problem(email) {
-    if (!email) return 'Check the email address left in the field.';
-    if (guests.size >= invitationLimit && !guests.has(email)) return 'Invite up to ' + invitationLimit + ' people.';
-    return '';
-  }
   function validate(show = true) {
-    let error = emails.value ? problem(mailbox(emails.value)?.toLowerCase()) : '';
-    if (!emails.value && scope.value === 'person' && !guests.size) error = 'Add an email address for a per-person limit.';
+    const guests = field.committed();
+    const email = mailbox(emails.value)?.toLowerCase();
+    let error = '';
+    if (emails.value && !email) error = 'Check the email address left in the field.';
+    else if (email && guests.length >= invitationLimit && !guests.includes(email)) error = 'Invite up to ' + invitationLimit + ' people.';
+    else if (!emails.value && scope.value === 'person' && !guests.length) error = 'Add an email address for a per-person limit.';
     emails.setCustomValidity(error);
     status.textContent = show ? error : '';
-    form.querySelector('button[value="create"]').textContent = guests.size || emails.value.trim() ? 'Send invitations' : 'Create screening link';
-  }
-  function add(email) {
-    if (guests.has(email)) return;
-    guests.add(email);
-    const chip = document.createElement('span');
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.textContent = '×';
-    remove.setAttribute('aria-label', 'Remove ' + email);
-    remove.onclick = () => {
-      guests.delete(email);
-      chip.remove();
-      validate();
-      emails.focus();
-    };
-    chip.append(email, remove);
-    emails.before(chip);
+    form.querySelector('button[value="create"]').textContent = guests.length || emails.value.trim() ? 'Send invitations' : 'Create screening link';
   }
   function complete() {
-    const pending = [];
-    for (const value of emails.value.split(emailSeparator).filter(Boolean)) {
-      const email = mailbox(value)?.toLowerCase();
-      if (problem(email)) pending.push(value);
-      else add(email);
-    }
-    emails.value = pending.join(' ');
+    field.commit();
     validate();
   }
-  emails.addEventListener('keydown', event => {
-    if (event.isComposing) return;
-    if ([',', ' ', 'Enter'].includes(event.key)) {
-      event.preventDefault();
-      complete();
-    } else if (event.key === 'Backspace' && !emails.value) {
-      event.preventDefault();
-      emails.previousElementSibling?.querySelector('button').click();
-    }
-  });
-  emails.addEventListener('input', event => {
-    if (event.isComposing) return;
-    if (event.inputType === 'insertFromPaste' || emailSeparator.test(emails.value)) complete();
-    else validate(Boolean(status.textContent));
-  });
-  emails.addEventListener('blur', complete);
+  field.addEventListener('input', event => validate(event.target === field || Boolean(status.textContent)));
   scope.addEventListener('change', complete);
   form.addEventListener('submit', event => {
     complete();
     if (!emails.reportValidity()) event.preventDefault();
   });
-  form.addEventListener('formdata', event => {
-    event.formData.set('emails', [...guests, emails.value].filter(Boolean).join(','));
-  });
+  form.addEventListener('formdata', event => event.formData.set('emails', field.values().join(',')));
   complete();
 }
 

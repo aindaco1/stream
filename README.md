@@ -1,12 +1,12 @@
 # Stream
 
-**[Stream 0.3.1](https://github.com/aindaco1/stream/releases/tag/v0.3.1)** · [Changes](CHANGELOG.md) · [Release checks](docs/release-evidence/v0.3.1.md) · [Hosting guide](docs/origin-cloudflare.md)
+**[Stream 0.3.2](https://github.com/aindaco1/stream/releases/tag/v0.3.2)** · [Changes](CHANGELOG.md) · [Previous release checks](docs/release-evidence/v0.3.1.md) · [Hosting guide](docs/origin-cloudflare.md)
 
 Stream is an open-source player for independent filmmakers. Share a private screening or sell rentals and downloads on your own site. You set the price and keep the rights. Stream takes 0% of your sales. Viewers can leave an optional platform tip.
 
 **To get started**, [sign up](https://streamyourfilm.com/admin/sign-up) and connect a private Cloudflare R2 bucket. Stream reads your original there and prepares video as people watch. You can send screening links without connecting Stripe. To sell, finish Stripe verification, set a price and publish. Buyers can download the original. Renters get time-limited playback.
 
-**What’s new in 0.3.1?** Copy a player link or the HTML for a film or program. If your site gets in the way of checkout, viewers can finish the same order in a new tab. If the bank asks for verification, Stream checks the payment before the film starts. For new [private screenings](#private-screenings), you can look up a forgotten password in your dashboard.
+**What’s new in 0.3.2?** You can correct individual addresses when pasting a screening guest list. Admins can also adjust the number of rows shown in analytics.
 
 Try the [free demo](https://streamyourfilm.com/example/market-street) without a card. It simulates checkout. The [cost examples](https://streamyourfilm.com/faq#costs) show card fees, tax calculation fees and estimated storage and request costs. Stream covers the extra processing and tax calculation fees on platform tips for new marketplace orders.
 
@@ -168,7 +168,7 @@ Stream offers Stripe onboarding in a specific set of business countries. Viewer 
 
 To start Stripe setup over, open **Settings → Payments**. Select **Reset Stripe connection**, review the named seller and mode, and confirm. New sales on published films resume when a connected account is ready. Unfinished checkouts on the old account are closed. Settled orders keep their original seller, payment history and viewer access. Reset changes Stream’s active connection. The filmmaker can manage provider authorizations separately in Stripe.
 
-The setup cards come from Admin Shell **0.21.0** in the pinned `dust-wave-platform` submodule. Stream owns the filmmaker sessions, rights records, provider calls and media checks. To run the form rehearsal, install Chromium with `npx playwright install chromium` and run `npm run check:setup`. This browser rehearsal uses simulated provider responses, real forms and the private preview renderer. The sandbox sale commands below contact Stripe and create test payments. [Cloudflare R2 credentials](https://developers.cloudflare.com/r2/api/tokens/) · [Cloudflare uploads](https://developers.cloudflare.com/r2/objects/upload-objects/)
+Setup cards, screening invitation fields and analytics row controls come from Admin Shell **0.24.0** in the pinned `dust-wave-platform` submodule. Stream owns the filmmaker sessions, rights records, provider calls and media checks. To run the form rehearsal, install Chromium with `npx playwright install chromium` and run `npm run check:setup`. This browser rehearsal uses simulated provider responses, real forms and the private preview renderer. The sandbox sale commands below contact Stripe and create test payments. [Cloudflare R2 credentials](https://developers.cloudflare.com/r2/api/tokens/) · [Cloudflare uploads](https://developers.cloudflare.com/r2/objects/upload-objects/)
 
 ## Public viewer checkout in a Stripe sandbox
 

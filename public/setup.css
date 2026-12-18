@@ -186,6 +186,10 @@ button:disabled { opacity: .55; cursor: default; }
 .platform-overview [data-stat=income] dt { color: var(--ink); font-weight: 650; }
 #overview.platform-overview .analytics-breakdown .film-stats:first-child { margin-top: 0; }
 .platform-directory { container-type: inline-size; gap: var(--space-2); }
+.platform-directory .admin-table-header, .platform-directory .admin-table-rows { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
+.platform-directory .admin-table-header { justify-content: space-between; }
+.platform-directory .admin-table-rows button { padding: .4rem .6rem; }
+.platform-directory .admin-table-rows [aria-pressed=true] { text-decoration: underline; font-weight: 700; }
 .platform-directory .analytics-table { font-size: .9375rem; }
 .platform-directory:has(.analytics-columns input:checked) table { width: max-content; min-width: 100%; }
 .platform-directory:has(.analytics-columns input:checked) thead th { white-space: nowrap; }
@@ -832,7 +836,9 @@ button.info-button:is(:hover, [aria-expanded=true]) { background: var(--subtle);
   flex: 1 1 14rem; min-height: 2.125rem; border: 0; margin: 0; padding: .25rem;
   resize: none; outline: none; line-height: 1.5;
 }
-.invite-list > span {
+.invite-list .admin-items__list { display: contents; }
+.invite-list .admin-items__item > span { min-width: 0; overflow-wrap: anywhere; }
+.invite-list .admin-items__item {
   display: inline-flex; align-items: center; min-width: 0; max-width: 100%; background: var(--subtle);
   border: 1px solid var(--line); border-radius: .35rem; padding-left: var(--space-2); font-size: .9375rem;
 }

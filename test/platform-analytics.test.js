@@ -20,6 +20,14 @@ test('rank the full directory by confirmed tips or filmmaker earnings and scope 
   platformSample(db, store);
   const top = store.platformReport(null);
   assert.equal(top.rows.length, 25);
+  for (const limit of ['50', '100', 'all']) {
+    const expanded = store.platformReport(null, 2, 'name', limit);
+    assert.equal(expanded.page, 1);
+    assert.equal(expanded.rows.length, 31);
+    assert.deepEqual(expanded.total, top.total);
+    assert.match(renderPlatformDashboard('csrf', expanded), new RegExp('data-report-rows="' + limit + '"'));
+  }
+  assert.equal(store.platformReport(null, 1, 'name', '-1').rows.length, 25);
   assert.equal(top.rows[0].label, 'mesa@example.test');
   assert.equal(top.rows[0].programs, 1);
   const next = store.platformReport(null, 2);
