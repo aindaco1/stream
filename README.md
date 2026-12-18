@@ -1,12 +1,12 @@
 # Stream
 
-**[Stream 0.3.1](https://github.com/aindaco1/stream/releases/tag/v0.3.1)** · [Changes](CHANGELOG.md) · [Release checks](docs/release-evidence/v0.3.1.md) · [Hosting guide](docs/origin-cloudflare.md)
+**[Stream 0.3.2](https://github.com/aindaco1/stream/releases/tag/v0.3.2)** · [Changes](CHANGELOG.md) · [Previous release checks](docs/release-evidence/v0.3.1.md) · [Hosting guide](docs/origin-cloudflare.md)
 
 Stream is an open-source player for independent filmmakers. Share a private screening or sell rentals and downloads on your own site. You set the price and keep the rights. Stream takes 0% of your sales. Viewers can leave an optional platform tip.
 
 **To get started**, [sign up](https://streamyourfilm.com/admin/sign-up) and connect a private Cloudflare R2 bucket. Stream reads your original there and prepares video as people watch. You can send screening links without connecting Stripe. To sell, finish Stripe verification, set a price and publish. Buyers can download the original. Renters get time-limited playback.
 
-**What’s new in 0.3.1?** Copy a player link or the HTML for a film or program. If your site gets in the way of checkout, viewers can finish the same order in a new tab. If the bank asks for verification, Stream checks the payment before the film starts. For new [private screenings](#private-screenings), you can look up a forgotten password in your dashboard.
+**What’s new in 0.3.2?** You can correct individual addresses when pasting a screening guest list. Admins can also adjust the number of rows shown in analytics.
 
 Try the [free demo](https://streamyourfilm.com/example/market-street) without a card. It simulates checkout. The [cost examples](https://streamyourfilm.com/faq#costs) show card fees, tax calculation fees and estimated storage and request costs. Stream covers the extra processing and tax calculation fees on platform tips for new marketplace orders.
 
