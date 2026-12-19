@@ -6,6 +6,7 @@
   --share-surface: var(--paper);
   font: 600 1rem/1.4 var(--sans, Arial, sans-serif);
 }
+.stream-share.share-broadside { --share-display: var(--display, "Helvetica Neue", sans-serif); --share-case: uppercase; }
 .stream-share [data-share-open] {
   color: var(--ink); background: transparent; border: 1px solid currentColor;
   padding: .5rem .85rem; border-radius: 3px;

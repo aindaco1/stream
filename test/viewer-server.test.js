@@ -469,6 +469,7 @@ test('social previews keep display choices, drop campaign parameters and stop at
     const campaign = url + '?show=synopsis&poster=broadside&fbclid=private&utm_source=private';
     const html = await (await fetch(campaign)).text();
     assert.match(html, /class="stream-share" hidden/);
+    assert.equal(html.includes('data-poster-image'), id === 'feature', 'Only draw a public poster if one exists');
     assert.ok(html.includes('property="og:url" content="' + url + '?show=synopsis&amp;poster=broadside"'));
     assert.doesNotMatch(html, /fbclid|utm_source/);
     if (id === 'feature') {

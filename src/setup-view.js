@@ -471,7 +471,7 @@ function embedBuilder(film, url, previewUrl, selection, style, program = false) 
       <div><label for="code-${escapeHtml(film.id)}">Embed code</label>
         <textarea id="code-${escapeHtml(film.id)}" class="embed-code" readonly spellcheck="false" rows="3">${escapeHtml(code)}</textarea></div>
       <div class="film-actions"><button class="secondary copy-embed" type="button">Copy embed code</button>
-        <button class="secondary copy-player" type="button">Copy player link</button><div class="stream-share" hidden></div><span class="copy-status" role="status"></span></div>
+        <button class="secondary copy-player" type="button">Copy player link</button><div class="stream-share" hidden${(film.publishedOffer ?? film).thumbnail ? ' data-poster-image' : ''}></div><span class="copy-status" role="status"></span></div>
       <div class="manual-copy" hidden><label>Public player link<input class="player-link" readonly value="${escapeHtml(layout.src)}"></label></div>
       <p class="hint">If your site asks for a URL, paste the player link. You can also link a still or a title to it. <a href="/setup/faq#embed">Where do I paste it?</a></p>
     </div>

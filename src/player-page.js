@@ -15,7 +15,7 @@ export function renderPlayer(template, { published, style, fields, program, post
       title: published.title, url: playerUrl, description,
       ...previewImage(new URL(playerUrl))
     }) : '',
-    playerShare: published && playerUrl ? '<div class="stream-share" hidden></div>' : '',
+    playerShare: published && playerUrl ? `<div class="stream-share" hidden${posterUrl ? ' data-poster-image' : ''}></div>` : '',
     paymentMode: mode, playerScript: editor ? '/setup/poster-display.js' : example ? '/play-excerpt.js' : '/app.js',
     title, description: escapeHtml(description), style, poster: posterUrl ? ` poster="${escapeHtml(posterUrl)}"` : '',
     playerFallback: playerUrl ? `<label id="player-fallback">Player won’t load? Copy this link and paste it into a new tab.<input readonly type="url" value="${escapeHtml(playerUrl)}"></label>` : '',

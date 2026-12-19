@@ -10,9 +10,16 @@ for (const host of document.querySelectorAll('.stream-share')) {
     // Share the public player, never the editor preview or current address.
     const url = link?.value || document.querySelector('meta[property="og:url"]')?.content;
     if (!title || !url) return;
+    const player = new URL(url);
+    const broadside = player.searchParams.get('poster') === 'broadside';
+    host.classList.toggle('share-broadside', broadside);
     globalThis.DustWaveShareBar.mount(host, { title, url }, {
-      image: { brand: 'Stream', layout: 'bleed', background: '#151513', ink: '#faf9f4',
-        src: new URL(url).pathname.replace(/\/$/, '') + '/card.jpg' },
+      image: {
+        brand: 'Stream', layout: broadside ? 'frame' : 'center',
+        background: broadside ? '#faf9f4' : '#151513', ink: broadside ? '#171713' : '#f6f2e8',
+        // Without a poster /card.jpg is already a title card. Draw the title once.
+        src: host.hasAttribute('data-poster-image') ? player.pathname.replace(/\/$/, '') + '/card.jpg' : ''
+      },
       compact: true, icons: '/share-icons.svg'
     });
     // Keep field help inside the modal so it's available to keyboard and touch users.
