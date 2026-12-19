@@ -11,7 +11,7 @@ for (const host of document.querySelectorAll('.stream-share')) {
     const url = link?.value || document.querySelector('meta[property="og:url"]')?.content;
     if (!title || !url) return;
     globalThis.DustWaveShareBar.mount(host, { title, url }, {
-      image: { brand: 'Stream', background: '#151513', ink: '#faf9f4',
+      image: { brand: 'Stream', layout: 'bleed', background: '#151513', ink: '#faf9f4',
         src: new URL(url).pathname.replace(/\/$/, '') + '/card.jpg' },
       compact: true, icons: '/share-icons.svg'
     });
