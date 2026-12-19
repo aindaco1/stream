@@ -1762,6 +1762,19 @@ try {
           const dialog = scope.locator('.dw-share-sheet');
           const post = new URL(await dialog.locator('[data-network=x]').getAttribute('href'));
           assert.equal(post.searchParams.get('url'), embedUrl);
+          await dialog.locator('[data-instagram]').click();
+          const artwork = dialog.locator('.dw-share-art');
+          for (const format of ['Story 9:16', 'Post 4:5']) {
+            const option = artwork.getByRole('button', { name: format });
+            await option.click();
+            assert.equal(await option.getAttribute('aria-pressed'), 'true');
+            assert.ok(await option.evaluate(button => {
+              const style = getComputedStyle(button);
+              return style.color !== style.backgroundColor;
+            }), 'Selected image format must remain readable');
+          }
+          await artwork.getByRole('button', { name: 'Close' }).click();
+          await artwork.waitFor({ state: 'detached' });
           await dialog.getByRole('button', { name: 'Close', exact: true }).click();
           assert.equal(await dialog.isVisible(), false);
         }
