@@ -8,7 +8,7 @@
   padding: .5rem .85rem; border-radius: 3px;
 }
 .stream-share [data-share-open]:hover { background: var(--ink); color: var(--paper); }
-.stream-share .dw-share-sheet :is(button, input, a) { color: var(--ink); }
+.stream-share .dw-share-sheet :is(button, input, a):where(:not([aria-pressed=true])) { color: var(--ink); }
 .stream-share .dw-share-sheet button:focus-visible { outline-color: var(--ink); }
 body[data-poster]:not(.paying) .details:has(.stream-share:not([hidden])) {
   grid-template-columns: minmax(0, 1fr) auto; align-items: center;
