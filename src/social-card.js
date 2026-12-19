@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { createPreview } from '@dustwave/site-shell/preview-assets';
 import { escapeHtml } from './film-embed.js';
 
 // A title card needs no film frames or playback access.
@@ -26,9 +27,7 @@ export async function publicCard(catalog, id) {
   const film = current();
   if (!film || film.id !== id) return;
   const poster = film.thumbnail ? await catalog.poster(id) : null;
-  const rendered = await sharp(poster || titleCard(film.title))
-    .resize(1200, 630, { fit: 'contain', background: '#151513' })
-    .jpeg({ quality: 80 }).toBuffer();
+  const rendered = await createPreview(sharp, poster || titleCard(film.title), '#151513');
   // The owner may have unpublished or replaced the artwork during rendering.
   const latest = current();
   if (latest?.id === id && latest.title === film.title && latest.thumbnail === film.thumbnail) return rendered;
