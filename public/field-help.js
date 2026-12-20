@@ -85,7 +85,14 @@ function explanation(control) {
 
 let sequence = 0;
 function helpButton(name, text, control, id) {
-  return createHelp({ label: 'Help for ' + name, text, control, id });
+  const button = createHelp({ label: 'Help for ' + name, text, control, id });
+  // Keep the text caption so label lookups still resolve to the field alone.
+  const caption = document.createElement('span');
+  caption.className = 'info-caption';
+  caption.textContent = button.getAttribute('aria-label');
+  button.removeAttribute('aria-label');
+  button.append(caption);
+  return button;
 }
 
 for (const metric of document.querySelectorAll('[data-field-help]')) {
