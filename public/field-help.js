@@ -1,4 +1,9 @@
-// The circled information button follows the field-label pattern in Pool and Store.
+import './field-help-browser.js';
+
+const createHelp = DustWaveAdminShellFieldHelp.mount(document, {
+  buttonClass: 'info-button', tooltipClass: 'info-tooltip', iconClass: '', portal: document.body
+});
+
 const fieldHelp = {
   rentPrice: 'Enter the price for one rental, at least $0.50. Leave it blank if you don\'t want to offer rentals.',
   rentalHours: 'The clock starts at checkout, even if the viewer waits to watch. Choose 1 to 720 hours. For a weekend rental, try 48 hours.',
@@ -79,28 +84,14 @@ function explanation(control) {
 }
 
 let sequence = 0;
-function helpButton(name, text, control, id = 'field-help-' + ++sequence) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'info-button';
-  button.setAttribute('aria-describedby', id);
-  button.setAttribute('aria-expanded', 'false');
-  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4v.01"/></svg>';
+function helpButton(name, text, control, id) {
+  const button = createHelp({ label: 'Help for ' + name, text, control, id });
+  // Keep the text caption so label lookups still resolve to the field alone.
   const caption = document.createElement('span');
   caption.className = 'info-caption';
-  caption.textContent = 'Help for ' + name;
+  caption.textContent = button.getAttribute('aria-label');
+  button.removeAttribute('aria-label');
   button.append(caption);
-  const tip = document.createElement('span');
-  tip.id = id;
-  tip.className = 'info-tooltip';
-  tip.setAttribute('role', 'tooltip');
-  tip.textContent = text;
-  tip.hidden = true;
-  document.body.append(tip);
-  if (control) {
-    const existing = control.getAttribute('aria-describedby');
-    control.setAttribute('aria-describedby', [existing, id].filter(Boolean).join(' '));
-  }
   return button;
 }
 
@@ -129,7 +120,7 @@ export function mountFieldHelp(root) {
       field.append(heading);
       while (control.nextSibling) field.append(control.nextSibling);
       heading.after(control);
-      if (!control.id) control.id = 'help-input-' + (sequence + 1);
+      if (!control.id) control.id = 'help-input-' + ++sequence;
       label.htmlFor = control.id;
     }
     heading.append(label);
@@ -138,65 +129,3 @@ export function mountFieldHelp(root) {
 }
 const main = document.querySelector('main');
 if (main) mountFieldHelp(main);
-
-let active, bubble, pinned, closeTimer;
-function close() {
-  clearTimeout(closeTimer);
-  if (!active) return;
-  active.setAttribute('aria-expanded', 'false');
-  bubble.hidden = true;
-  active = bubble = null;
-  pinned = false;
-}
-function position() {
-  if (!active) return;
-  const anchor = active.getBoundingClientRect();
-  const width = document.documentElement.clientWidth, height = window.innerHeight;
-  if (!anchor.width || anchor.bottom < 0 || anchor.top > height) return close();
-  const box = bubble.getBoundingClientRect();
-  bubble.style.left = Math.max(8, Math.min(anchor.left, width - box.width - 8)) + 'px';
-  const below = height - anchor.bottom;
-  const top = below >= box.height + 8 || below >= anchor.top ? anchor.bottom + 2 : anchor.top - box.height - 2;
-  bubble.style.top = Math.max(4, Math.min(top, height - box.height - 4)) + 'px';
-}
-function open(button) {
-  clearTimeout(closeTimer);
-  if (active === button) return;
-  close();
-  active = button;
-  bubble = document.getElementById(button.getAttribute('aria-describedby'));
-  bubble.hidden = false;
-  button.setAttribute('aria-expanded', 'true');
-  position();
-}
-const trigger = target => target.closest?.('.info-button');
-document.addEventListener('pointerover', event => {
-  if (event.pointerType === 'touch') return;
-  if (bubble?.contains(event.target)) clearTimeout(closeTimer);
-  const button = trigger(event.target);
-  if (button && !pinned) open(button);
-});
-document.addEventListener('pointerout', event => {
-  if (!active || pinned || event.pointerType === 'touch' || active.matches(':focus-visible')) return;
-  if (active.contains(event.target) || bubble.contains(event.target)) {
-    clearTimeout(closeTimer);
-    closeTimer = setTimeout(close, 150);
-  }
-});
-document.addEventListener('focusin', event => {
-  const button = trigger(event.target);
-  if (button?.matches(':focus-visible')) open(button);
-  else if (active !== button) close();
-});
-document.addEventListener('focusout', event => {
-  if (active && active === event.target && !bubble.contains(event.relatedTarget)) close();
-});
-document.addEventListener('click', event => {
-  const button = trigger(event.target);
-  if (button && active === button && pinned) close();
-  else if (button) { open(button); pinned = true; }
-  else if (!bubble?.contains(event.target)) close();
-});
-document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
-window.addEventListener('resize', position);
-document.addEventListener('scroll', position, {capture:true, passive:true});
