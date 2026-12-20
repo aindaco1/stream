@@ -11,6 +11,7 @@ export const workspaceScripts = {
   '/setup/program-player.js': '../public/program-player.js',
   '/setup/poster-preview.js': '../public/poster-preview.js',
   '/setup/program-editor.js': '../public/program-editor.js',
+  '/setup/field-help-browser.js': '@dustwave/admin-shell/field-help-browser',
   '/setup/field-help.js': '../public/field-help.js',
   '/setup/analytics-refresh.js': '../public/analytics-refresh.js',
   '/setup/multi-item.js': '@dustwave/admin-shell/multi-item-input-browser',
