@@ -113,7 +113,7 @@ If Vimeo only provides a streaming copy, you can approve it for rentals and priv
 
 **Settings** opens on Storage. Choose **Replace R2 key** to update access to the selected bucket, or **Use a different bucket** for future uploads. Storage and Payments link to their sections in the public FAQ at `/faq#storage` and `/faq#payments`, with setup guidance, fees and worked examples. The [R2 request estimator](https://streamyourfilm.com/faq#request-pricing) compares monthly views at four average watch times. It assumes 20 reads per minute, one 1 GB multipart upload and no other account activity. The projection in Settings uses reported account usage instead.
 
-Use the appearance selector on the right side of the footer to follow your system or choose **Light** or **Dark**. Your browser remembers the choice across sign-in, the FAQ, settings and the dashboard.
+Stream follows your device theme. Use the **Dark mode** button in the footer to switch across sign-in, the FAQ, settings and the dashboard. Switch back to the current device theme to resume automatic changes.
 
 ### Filmmaker dashboard
 

@@ -52,6 +52,7 @@ const assets = new Map([
   ['/checkout.js', ['../public/checkout.js', 'text/javascript']],
   ['/payment.js', ['../public/payment.js', 'text/javascript']],
   ['/platform-tip.js', [import.meta.resolve('@dustwave/worker-core/platform-tip'), 'text/javascript']],
+  ['/appearance.css', [import.meta.resolve('@dustwave/admin-shell/appearance.css'), 'text/css']],
   ['/appearance.js', [import.meta.resolve('@dustwave/admin-shell/appearance-browser'), 'text/javascript']],
   ['/filmmaker.css', ['../public/setup.css', 'text/css']],
   ['/filmmaker-dark.css', ['../public/setup-dark.css', 'text/css']],

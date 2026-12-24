@@ -83,11 +83,11 @@ async function checkSiteFrame(page, signOutPath, guestSignIn = false) {
   if (signOutPath) links.push('Dashboard');
   assert.deepEqual(await banner.getByRole('link').allTextContents(), links);
   assert.equal(await banner.getByRole('combobox').count(), 0);
-  const appearance = page.getByRole('contentinfo').getByRole('combobox', { name: 'Appearance' });
+  const appearance = page.getByRole('contentinfo').getByRole('button', { name: 'Dark mode' });
   await appearance.waitFor();
-  assert.ok(await appearance.evaluate(select => {
-    const control = select.getBoundingClientRect();
-    const footer = select.closest('.site-footer-inner');
+  assert.ok(await appearance.evaluate(button => {
+    const control = button.getBoundingClientRect();
+    const footer = button.closest('.site-footer-inner');
     const nav = footer.querySelector('.footer-links');
     const links = [...nav.querySelectorAll('a')];
     const bounds = footer.getBoundingClientRect();
@@ -103,7 +103,7 @@ async function checkSiteFrame(page, signOutPath, guestSignIn = false) {
         (i === 0 || items[i - 1].right < item.left || items[i - 1].bottom <= item.top)) &&
       (matchMedia('(max-width: 54rem)').matches ? first.top >= control.bottom :
         first.left > label.right && last.right < control.left && Math.abs(first.top - control.top) <= 1);
-  }), 'Footer links sit beside the appearance selector or below it on narrow screens');
+  }), 'Footer links sit beside the appearance button or below it on narrow screens');
   if (guestSignIn) assert.equal(await banner.getByRole('link', {name:'Sign in'}).getAttribute('href'), '/admin/sign-in');
   if (signOutPath) {
     assert.equal(await logout.evaluate(button => new URL(button.form.action).pathname), signOutPath);
@@ -324,35 +324,29 @@ async function checkSignup(page, origin) {
 async function checkAppearance(page, origin) {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto(origin + '/setup/sign-in');
-  const choice = page.getByRole('combobox', { name: 'Appearance' });
+  const choice = page.getByRole('button', { name: 'Dark mode' });
   const scheme = mode => page.waitForFunction(expected =>
-    getComputedStyle(document.documentElement).colorScheme === expected, mode);
-  assert.equal(await choice.inputValue(), 'system');
+    getComputedStyle(document.documentElement).colorScheme === expected &&
+    document.querySelector('[data-appearance-toggle]').getAttribute('aria-pressed') === String(expected === 'dark'), mode);
   await scheme('dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await scheme('light');
   await choice.click();
-  await choice.selectOption('dark');
   await scheme('dark');
-  assert.ok(await choice.evaluate(select => document.activeElement === select && getComputedStyle(select).outlineStyle === 'none'));
-  // selectOption commits the value but Linux Chrome can leave the native picker open.
-  await page.keyboard.press('Escape');
   await choice.press('Tab');
   await page.keyboard.press('Shift+Tab');
-  assert.ok(await choice.evaluate(select => document.activeElement === select && getComputedStyle(select).outlineStyle === 'solid'));
+  assert.ok(await choice.evaluate(button => document.activeElement === button && getComputedStyle(button).outlineStyle === 'solid'));
   await page.reload();
-  assert.equal(await choice.inputValue(), 'dark');
+  await scheme('dark');
   const second = await page.context().newPage();
   try {
+    await second.emulateMedia({ colorScheme: 'light' });
     await second.goto(origin + '/setup/sign-in');
-    const there = second.getByRole('combobox', { name: 'Appearance' });
-    assert.equal(await there.inputValue(), 'dark');
-    await there.selectOption('light');
+    await second.getByRole('button', { name: 'Dark mode', pressed: true }).click();
     await scheme('light');
-    assert.equal(await choice.inputValue(), 'light');
-    await choice.selectOption('system');
-    await second.waitForFunction(() => document.querySelector('[data-appearance-select]').value === 'system');
-    await choice.selectOption('dark');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.appearance), 'system');
+    await choice.click();
+    await second.getByRole('button', { name: 'Dark mode', pressed: true }).waitFor();
   } finally { await second.close(); }
 }
 
@@ -1479,7 +1473,7 @@ try {
         await page.getByRole('heading', { name: 'What does it cost?' }).waitFor();
         await page.locator('#countries + #embed + #payouts:has(+ #costs)').getByRole('heading', {name:'Who owns my film and how do I get paid?'}).waitFor();
         await checkSiteFrame(page, null, true);
-        assert.equal(await page.getByRole('combobox', {name:'Appearance'}).inputValue(), 'dark');
+        await page.getByRole('button', { name: 'Dark mode', pressed: true }).waitFor();
         assert.ok(await page.evaluate(() => Math.abs(document.querySelector('.faq-intro').offsetWidth - document.querySelector('main').clientWidth) <= 1));
         const footer = page.getByRole('contentinfo');
         assert.ok(await footer.getByRole('link', {name:'Stream home'}).isVisible());
@@ -1492,7 +1486,7 @@ try {
       await page.locator('#storage[role=tabpanel]').waitFor();
       assert.equal(await page.locator('#payments').isVisible(), false);
       assert.deepEqual(await page.locator('.subtabs [role=tab]').allTextContents(), ['Storage', 'Payments', 'Coupons']);
-      if (first) assert.equal(await page.getByRole('combobox', { name: 'Appearance' }).inputValue(), 'dark');
+      if (first) await page.getByRole('button', { name: 'Dark mode', pressed: true }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (evidence && (first || mode === 'reuse')) {
         await page.screenshot({ path: path.join(evidence, first ? 'setup-mobile.png' : 'setup-desktop.png'), fullPage: true });
@@ -1686,7 +1680,7 @@ try {
       }
       if (first) {
         await openWorkspace(page, 'Dashboard');
-        assert.equal(await page.getByRole('combobox', { name: 'Appearance' }).inputValue(), 'dark');
+        await page.getByRole('button', { name: 'Dark mode', pressed: true }).waitFor();
         assert.equal(await page.getByRole('tab').count(), 0);
         for (const width of [390, 1024]) {
           await page.setViewportSize({ width, height: 844 });
