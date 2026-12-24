@@ -72,5 +72,6 @@ export const workspaceAssets = {
   '/filmmaker.css': '../public/setup.css',
   '/filmmaker-dark.css': '../public/setup-dark.css',
   '/select-focus.js': '../public/select-focus.js',
+  '/appearance.css': '@dustwave/admin-shell/appearance.css',
   '/appearance.js': '@dustwave/admin-shell/appearance-browser'
 };

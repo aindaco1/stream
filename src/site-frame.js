@@ -22,8 +22,6 @@ export function siteFooter(home, publicPath) {
       <a href="/privacy" aria-label="Privacy policy">Privacy<span> policy</span></a>
       <a href="/subprocessors">Subprocessors</a>
     </nav>
-    <label class="appearance" title="Appearance"><select aria-label="Appearance" data-appearance-select>
-      <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
-    </select></label>
+    <button class="appearance" type="button" data-appearance-toggle aria-label="Dark mode" aria-pressed="false"></button>
   </div></footer>`;
 }

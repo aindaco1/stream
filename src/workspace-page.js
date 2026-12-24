@@ -54,6 +54,7 @@ export function workspacePage(title, csrf, content, { dashboard = false, builder
     <meta name="twitter:description" content="${description}">
     <meta name="twitter:image" content="${image}"><meta name="twitter:image:alt" content="${imageAlt}">` : '<meta name="robots" content="noindex">'}
     <title>${pageTitle}</title><link rel="stylesheet" href="/site-frame.css"><link rel="stylesheet" href="/filmmaker.css">
+    <link rel="stylesheet" href="/appearance.css">
     <link rel="stylesheet" href="/filmmaker-dark.css" media="(prefers-color-scheme: dark)" data-appearance-dark>
     ${(builder || programEditor || filmUpload) ? '<script type="module" src="/setup/poster-preview.js"></script>' : ''}
     ${landing ? '<link rel="stylesheet" href="/filmmaker-home.css"><script type="module" src="/setup/filmmaker-home.js"></script>' : ''}
