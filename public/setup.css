@@ -653,7 +653,7 @@ button.info-button:is(:hover, [aria-expanded=true]) { background: var(--subtle);
 .sign-in-panel { display: grid; gap: clamp(1.25rem, 3vw, 2rem); min-width: 0; }
 .sign-in-panel input[type=email] { width: min(100%, 42rem); }
 .sign-in-panel [hidden] { display: none; }
-.cf-turnstile { min-width: 0; }
+.cf-turnstile { width: min(100%, 300px); min-width: 0; line-height: 0; }
 .reference-content > header { display: grid; gap: .375rem; max-width: 76ch; }
 .reference-content > .faq-intro { max-width: none; }
 
