@@ -294,3 +294,19 @@ test('guided setup carries an authenticated filmmaker from empty storage to priv
   assert.equal((await submit('sign-out', {})).status, 303);
   assert.equal((await get(preview)).status, 401);
 });
+
+test('subtitle suggestions work without scripts and keep custom codes and labels', async () => {
+  const { subtitleEditor } = await import('../src/subtitle-editor.js');
+  const film = { id: 'festival', revision: 1 };
+  const track = { id: 'one', language: 'cy-GB', label: 'Cymraeg', kind: 'captions' };
+  for (const program of [undefined, 'shorts']) {
+    const html = subtitleEditor(film, 'csrf', [track], program, 'Shorts');
+    const list = html.match(/<datalist id="([^"]+)"/)?.[1];
+    assert.equal(list, 'subtitles-' + (program ? 'shorts-' : '') + 'festival-languages');
+    assert.equal(html.split('list="' + list + '"').length - 1, 3);
+    assert.match(html, /value="es-MX" label="Spanish \(Mexico\)"/);
+    assert.match(html, /name="language"[^>]+value="cy-GB"/);
+    assert.match(html, /name="label"[^>]+value="Cymraeg"/);
+    assert.match(html, /value="captions" selected/);
+  }
+});

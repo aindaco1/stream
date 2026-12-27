@@ -302,6 +302,11 @@ for (const form of document.querySelectorAll('.subtitle-editor form')) {
       const used = hasTrack(row.elements);
       label.required = language.required = used;
       file.required = used && !track.value;
+      const suggestion = Array.from(language.list?.options || []).find(option =>
+        option.value.toLowerCase() === language.value.trim().toLowerCase());
+      const hint = row.querySelector('[data-track-language]');
+      const display = suggestion ? suggestion.label + ' · ' + suggestion.value : '';
+      if (hint.textContent !== display) hint.textContent = display;
       row.querySelector('[data-filename]').textContent = file.files[0]?.name || '';
     }
     row.addEventListener('input', validate);

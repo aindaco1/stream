@@ -44,7 +44,7 @@ function explanation(control) {
   if (control.closest('.subtitle-editor')) {
     return {
       label: 'The name viewers see in the player. Use distinct names for tracks in the same language, such as English and English SDH.',
-      language: 'Enter a language code such as en for English or es-MX for Mexican Spanish. Tracks in the same language can share a code.',
+      language: 'Choose a suggestion or enter a language tag such as en or es-MX. Tracks in the same language can share a code.',
       kind: 'Use Subtitles for dialogue. Choose Captions (SDH) if the track also identifies speakers and describes sounds.'
     }[control.name];
   }
