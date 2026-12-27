@@ -345,6 +345,8 @@ Each iframe keeps its own session in memory. The server checks a short-lived, fi
 
 ## Verify
 
+[GitHub Actions](.github/workflows/test.yml) runs the full suite on pull requests, every push to `main`, and tags. To check a branch before opening a pull request, choose **Test → Run workflow** and select the branch. A newer pull request revision replaces any unfinished run for the same pull request.
+
 Use a supported Node version from `package.json` and install FFmpeg with ffprobe. The browser checks use disposable data. Run the fixture step in a clean checkout or use your existing local test clip.
 
 ```sh
