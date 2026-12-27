@@ -16,6 +16,7 @@ import { filmUploadBucket } from '../test/fixtures/film-upload-r2.js';
 import { createRentalAuthority } from '../src/rental.js';
 import { chromium } from 'playwright';
 import { makeServer } from '../src/server.js';
+import { subtitleEditor } from '../src/subtitle-editor.js';
 import { createSetup } from '../src/setup.js';
 import { createFileSource, createR2Source } from '../src/source.js';
 
@@ -958,6 +959,24 @@ async function checkFilmUpload(page, movies) {
   report.filmUpload = { parts: 2, bytes: object.data.length, privatePreviewSeconds: 10, thumbnailIsolated: true };
 }
 
+async function checkSubtitleKeyboard(browser) {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await page.setContent(subtitleEditor({ id: 'festival', revision: 1 }, 'fixture'));
+    await page.getByLabel('Track label').focus();
+    await page.keyboard.type('Cymraeg');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.getByLabel('Language').evaluate(el => el === document.activeElement));
+    await page.keyboard.type('cy-GB');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.getByLabel('Language').inputValue(), 'cy-GB');
+    assert.ok(await page.getByLabel('Track type').evaluate(el => el === document.activeElement));
+    assert.equal(await page.getByLabel('Track label').inputValue(), 'Cymraeg');
+  } finally {
+    await page.close();
+  }
+}
+
 async function uploadSdh(page) {
   const upload = page.locator('.subtitle-editor > form:visible').first();
   const help = page.getByRole('button',{name:'Help for SRT subtitles',exact:true}).first();
@@ -965,12 +984,18 @@ async function uploadSdh(page) {
   assert.match(await page.getByRole('tooltip').innerText(), /UTF-8.*512 KiB/);
   await page.keyboard.press('Escape');
   await upload.getByLabel('Track label').fill('English SDH');
-  await upload.getByLabel('Language').fill('en');
+  const language = upload.getByLabel('Language');
+  await language.fill('es-MX');
+  assert.equal(await upload.locator('[data-track-language]').innerText(), 'Spanish (Mexico) · es-MX');
+  await language.fill('cy-GB');
+  assert.equal(await upload.locator('[data-track-language]').textContent(), '');
+  assert.equal(await upload.getByLabel('Track label').inputValue(), 'English SDH');
+  await language.fill('en');
   await upload.getByLabel('Track type').selectOption('captions');
   await upload.getByLabel('SRT file').setInputFiles({name:'captions.srt',mimeType:'text/plain',
     buffer:Buffer.from('1\n00:00:01,000 --> 00:00:15,000\n[Footsteps]')});
   await upload.getByRole('button',{name:'Save subtitles'}).click();
-  await upload.getByText('English SDH · en', {exact:true}).waitFor();
+  await upload.locator('legend').filter({ hasText: /^English SDH · en$/ }).waitFor();
   const save = upload.getByRole('button', {name:'Save subtitles'});
   assert.ok(await save.isDisabled());
   await upload.getByLabel('Track label').fill('English');
@@ -995,10 +1020,10 @@ async function uploadSdh(page) {
   await extra.getByLabel('SRT file').setInputFiles({name:'french.srt',mimeType:'text/plain',
     buffer:Buffer.from('1\n00:00:01,000 --> 00:00:03,000\nBonjour')});
   await save.click();
-  await upload.getByText('French · fr', {exact:true}).waitFor();
+  await upload.locator('legend').filter({ hasText: /^French · fr$/ }).waitFor();
   await extra.getByLabel('Track label').fill('Français');
   await save.click();
-  await upload.getByText('Français · fr', {exact:true}).waitFor();
+  await upload.locator('legend').filter({ hasText: /^Français · fr$/ }).waitFor();
   const first = upload.locator('.subtitle-row').first();
   await extra.getByRole('button', {name:'Move track up'}).click();
   assert.ok(await save.isEnabled());
@@ -1424,6 +1449,7 @@ try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
   browser = await chromium.launch({ channel: process.env.STREAM_BROWSER_CHANNEL || 'chromium' });
+  await checkSubtitleKeyboard(browser);
   report.chromium = browser.version();
   for (const [mode, storage] of [['new', 'new'], ['existing', 'existing'], ['new', 'existing'], ['existing', 'new'], ['reuse', 'existing']]) {
     const first = !report.scenarios.length;

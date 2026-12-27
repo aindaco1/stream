@@ -388,7 +388,7 @@ button:disabled { opacity: .55; cursor: default; }
 .subtitle-editor { container-type: inline-size; }
 .film-guide, .provider-card section { display: grid; gap: var(--field-gap); }
 .subtitle-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) 7rem 10rem auto; align-items: end;
+  display: grid; grid-template-columns: minmax(0, 1fr) 7rem 11rem auto; align-items: end;
   gap: var(--space-2); min-width: 0; border: 0; padding: 0;
 }
 .subtitle-row .help-field { min-width: 0; }
@@ -398,10 +398,10 @@ button:disabled { opacity: .55; cursor: default; }
 .subtitle-file { position: relative; overflow: hidden; min-width: 5rem; }
 .subtitle-file input[type=file] { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .subtitle-file:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
-.subtitle-row [data-filename] { grid-column: 1 / -1; overflow-wrap: anywhere; }
-.subtitle-row [data-filename]:empty, .subtitle-editor [role=status]:empty, [data-details-status]:empty { display: none; }
-@container (width < 40rem) {
-  .subtitle-row { grid-template-columns: minmax(0, 1fr) 7rem 10rem; }
+.subtitle-row :is([data-track-language], [data-filename]) { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.subtitle-row :is([data-track-language], [data-filename]):empty, .subtitle-editor [role=status]:empty, [data-details-status]:empty { display: none; }
+@container (width < 49rem) {
+  .subtitle-row { grid-template-columns: minmax(0, 1fr) 7rem 11rem; }
   .subtitle-controls { grid-column: 1 / -1; }
 }
 @container (width < 27rem) {
