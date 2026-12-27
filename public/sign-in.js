@@ -32,7 +32,7 @@ openPrivateLink();
 
 const widget = document.querySelector('.cf-turnstile');
 if (widget && !widget.closest('[hidden]')) {
-  widget.dataset.size = window.DustWaveAdminShellTurnstile.responsiveSize(widget);
+  Object.assign(widget.dataset, window.DustWaveAdminShellTurnstile.options(widget));
   const script = document.createElement('script');
   script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
   document.head.append(script);
